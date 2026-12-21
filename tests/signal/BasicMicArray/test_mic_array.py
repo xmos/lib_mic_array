@@ -126,7 +126,7 @@ class Test_BasicMicArray(MicArraySharedBase):
 
     # Compute the expected output
     # Note: This assumes DCOE is disabled (which it should be in this app)
-    expected = filter.Filter(sig.signal)
+    expected = filter.Filter(sig.signal, boot=True)
 
     if self.print_output: print(f"Expected output: {expected}")
 
@@ -202,7 +202,7 @@ class Test_BasicMicArray(MicArraySharedBase):
 
     sig = PdmSignal.random(chans, samp_total)
 
-    expected = filter.Filter(sig.signal, stg1_only=stg1_only)
+    expected = filter.Filter(sig.signal, stg1_only=stg1_only, boot=True)
 
     if self.print_output:
       print(f"Expected output: {expected}")

@@ -348,6 +348,24 @@ namespace  mic_array {
 
       volatile bool isr_used = false;
 
+      /**
+       * @brief True until two consecutive valid port words have been received.
+       */
+      bool booting;
+
+      /**
+       * @brief Number of consecutive valid port words received while booting.
+       */
+      unsigned boot_good_words;
+
+      /**
+       * @brief Replace boot-time port words in a raw (interleaved) block with PDM silence.
+       *
+       * During boot the PDM port may read all 0s or all 1s. Each word is replaced
+       * until two consecutive words are neither, after which `booting` is cleared.
+       */
+      void ReplaceBootWords(uint32_t* block);
+
     public:
 
       /**
@@ -473,41 +491,6 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>::SetPort(port_t 
 template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
 void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>::ThreadEntry()
 {
-
-  // The boot pattern is interleaved silence on each channel, so 0101.. for 1 mic
-  // 00110011 for 2 mics etc. After deinterleaving, each channel ends up with the
-  // 0x55555555 (0101..) silence pattern. The pre-deinterleave pattern is
-  // CHANNELS_IN zeros followed by CHANNELS_IN ones, repeated.
-  uint32_t boot_pattern = (CHANNELS_IN == 1)  ? 0x55555555 :
-                          (CHANNELS_IN == 2)  ? 0x33333333 :
-                          (CHANNELS_IN == 4)  ? 0x0F0F0F0F :
-                          (CHANNELS_IN == 8)  ? 0x00FF00FF :
-                                                0x0000FFFF; // 16 mics
-
-  uint32_t good_frames = 0;
-  while(1){
-    // During boot, the PDM port may read all 0s or all 1s.
-    // Output 0x55 (zero) to the buffer until we get a valid frame.
-    uint32_t data = port_in(this->p_pdm_mics);
-    this->blocks[0][--phase] =  boot_pattern;
-
-    if(!phase){
-      this->phase = this->num_phases;
-      uint32_t* ready_block = this->blocks[0];
-      this->blocks[0] = this->blocks[1];
-      this->blocks[1] = ready_block;
-
-      s_chan_out_word(this->c_pdm_blocks.end_a, reinterpret_cast<uint32_t>(ready_block));
-    }
-    // During boot the pin can toggle between all-0s and all-1s, so wait for a
-    // couple of consecutive valid frames before using the data
-    bool bad_frame = (data == 0x00000000) || (data == 0xFFFFFFFF);
-    good_frames = bad_frame ? 0 : (good_frames + 1);
-    if (good_frames > 1) {
-      break;
-    }
-  }
-
   while(1){
     this->blocks[0][--phase] =  port_in(this->p_pdm_mics);
 
@@ -541,6 +524,9 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
 
   this->blocks[0] = pdm_rx_config.pdm_in_double_buf;
   this->blocks[1] = pdm_rx_config.pdm_in_double_buf + this->num_phases;
+
+  this->booting = true;
+  this->boot_good_words = 0;
 
   for(int k = 0; k < CHANNELS_OUT; k++)
     this->channel_map[k] = k;
@@ -597,6 +583,31 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
 }
 
 template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
+void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
+    ::ReplaceBootWords(uint32_t* block)
+{
+  // Interleaved silence: CHANNELS_IN zeros then CHANNELS_IN ones, repeated, which
+  // deinterleaves to 0x55555555 on every channel.
+  constexpr uint32_t boot_pattern = (CHANNELS_IN == 1)  ? 0x55555555 :
+                                    (CHANNELS_IN == 2)  ? 0x33333333 :
+                                    (CHANNELS_IN == 4)  ? 0x0F0F0F0F :
+                                    (CHANNELS_IN == 8)  ? 0x00FF00FF :
+                                                          0x0000FFFF; // 16 channels
+
+  // Words are stored in reverse order of arrival, so walk from the end.
+  for(int k = this->num_phases - 1; k >= 0; k--) {
+    uint32_t data = block[k];
+    block[k] = boot_pattern;
+    bool bad_word = (data == 0x00000000) || (data == 0xFFFFFFFF);
+    this->boot_good_words = bad_word ? 0 : (this->boot_good_words + 1);
+    if(this->boot_good_words > 1) {
+      this->booting = false;
+      return;
+    }
+  }
+}
+
+template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
 uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
     ::GetPdmBlock()
 {
@@ -611,6 +622,9 @@ uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   }
 
   uint32_t* full_block = (uint32_t*) s_chan_in_word(this->c_pdm_blocks.end_b);
+  if(this->booting) {
+    this->ReplaceBootWords(full_block);
+  }
   mic_array::deinterleave_pdm_samples<CHANNELS_IN>(full_block, this->pdm_out_words_per_channel);
 
   uint32_t (*block)[CHANNELS_IN] = (uint32_t (*)[CHANNELS_IN]) full_block;

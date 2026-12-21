@@ -87,7 +87,7 @@ class Test_BasicMicArray(MicArraySharedBase):
 
     # Compute the expected output
     # Note: This assumes DCOE is disabled (which it should be in this app)
-    expected = filter.Filter(sig_sine_pdm.signal)
+    expected = filter.Filter(sig_sine_pdm.signal, boot=True)
 
     if self.print_output:
       print(f"Expected output: {expected}")
@@ -211,7 +211,7 @@ class Test_BasicMicArray(MicArraySharedBase):
     )
 
     print("Running python")
-    expected = filter.Filter(sig_sine_pdm.signal, stg1_only=stg1_only)
+    expected = filter.Filter(sig_sine_pdm.signal, stg1_only=stg1_only, boot=True)
 
     if self.print_output:
       print(f"Expected output: {expected}")
