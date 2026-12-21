@@ -90,7 +90,7 @@ class Stage1Filter(object):
     for start in range(0, pdm_signal.shape[1], spw):
       word = pdm_signal[:,start:start+spw]
       bad_word = np.all(word == 1) or np.all(word == -1)
-      pdm_signal[:,start:start+spw] = silence
+      pdm_signal[:,start:start+spw] = silence[:word.shape[1]]
       good_words = 0 if bad_word else good_words + 1
       if good_words > 1:
         break
