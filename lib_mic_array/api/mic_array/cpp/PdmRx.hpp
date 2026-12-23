@@ -349,22 +349,13 @@ namespace  mic_array {
       volatile bool isr_used = false;
 
       /**
-       * @brief True until two consecutive valid port words have been received.
-       */
-      bool booting;
-
-      /**
-       * @brief Number of consecutive valid port words received while booting.
-       */
-      unsigned boot_good_words;
-
-      /**
-       * @brief Replace boot-time port words in a raw (interleaved) block with PDM silence.
+       * @brief Bit `k` is set while output channel `k` is still booting.
        *
-       * During boot the PDM port may read all 0s or all 1s. Each word is replaced
-       * until two consecutive words are neither, after which `booting` is cleared.
+       * During boot a microphone's data may read all 0s or all 1s. A booting channel
+       * outputs PDM silence for the whole block, and becomes ready once the two newest
+       * words of a block are neither.
        */
-      void ReplaceBootWords(uint32_t* block);
+      uint32_t boot_pending;
 
     public:
 
@@ -525,8 +516,8 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   this->blocks[0] = pdm_rx_config.pdm_in_double_buf;
   this->blocks[1] = pdm_rx_config.pdm_in_double_buf + this->num_phases;
 
-  this->booting = true;
-  this->boot_good_words = 0;
+  static_assert(CHANNELS_OUT <= 32, "boot_pending holds one bit per output channel");
+  this->boot_pending = (CHANNELS_OUT == 32) ? 0xFFFFFFFF : ((1u << CHANNELS_OUT) - 1);
 
   for(int k = 0; k < CHANNELS_OUT; k++)
     this->channel_map[k] = k;
@@ -583,31 +574,6 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
 }
 
 template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
-void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
-    ::ReplaceBootWords(uint32_t* block)
-{
-  // Interleaved silence: CHANNELS_IN zeros then CHANNELS_IN ones, repeated, which
-  // deinterleaves to 0x55555555 on every channel.
-  constexpr uint32_t boot_pattern = (CHANNELS_IN == 1)  ? 0x55555555 :
-                                    (CHANNELS_IN == 2)  ? 0x33333333 :
-                                    (CHANNELS_IN == 4)  ? 0x0F0F0F0F :
-                                    (CHANNELS_IN == 8)  ? 0x00FF00FF :
-                                                          0x0000FFFF; // 16 channels
-
-  // Words are stored in reverse order of arrival, so walk from the end.
-  for(int k = this->num_phases - 1; k >= 0; k--) {
-    uint32_t data = block[k];
-    block[k] = boot_pattern;
-    bool bad_word = (data == 0x00000000) || (data == 0xFFFFFFFF);
-    this->boot_good_words = bad_word ? 0 : (this->boot_good_words + 1);
-    if(this->boot_good_words > 1) {
-      this->booting = false;
-      return;
-    }
-  }
-}
-
-template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
 uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
     ::GetPdmBlock()
 {
@@ -622,19 +588,32 @@ uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   }
 
   uint32_t* full_block = (uint32_t*) s_chan_in_word(this->c_pdm_blocks.end_b);
-  if(this->booting) {
-    this->ReplaceBootWords(full_block);
-  }
-  mic_array::deinterleave_pdm_samples<CHANNELS_IN>(full_block, this->pdm_out_words_per_channel);
+  // Held in a local so that it isn't reloaded after every write to the output block.
+  const unsigned n = this->pdm_out_words_per_channel;
+  mic_array::deinterleave_pdm_samples<CHANNELS_IN>(full_block, n);
 
   uint32_t (*block)[CHANNELS_IN] = (uint32_t (*)[CHANNELS_IN]) full_block;
-  uint32_t *out_ptr;
+  const uint32_t pending = this->boot_pending;
+  uint32_t *out_ptr = this->pdm_out_block_ptr;
   for(int ch = 0; ch < CHANNELS_OUT; ch++) {
-    out_ptr = this->pdm_out_block_ptr + (ch * this->pdm_out_words_per_channel);
-    for(unsigned sb = 0; sb < this->pdm_out_words_per_channel; sb++) {
-      unsigned d = this->channel_map[ch];
-      out_ptr[sb] = block[this->pdm_out_words_per_channel - 1 - sb][d];
+    unsigned d = this->channel_map[ch];
+    if(pending & (1u << ch)) {
+      // block[0] holds the newest words. (w + 1) < 2 only for all-0s and all-1s words.
+      const unsigned second_newest = (n > 1) ? 1 : 0;
+      if(((block[0][d] + 1) >= 2) && ((block[second_newest][d] + 1) >= 2)) {
+        this->boot_pending &= ~(1u << ch);
+      }
+      // volatile keeps this short loop inline; a memset() call costs more than the copy it replaces.
+      volatile uint32_t *silence_ptr = out_ptr;
+      for(unsigned sb = 0; sb < n; sb++) {
+        silence_ptr[sb] = 0x55555555; // PDM silence
+      }
+    } else {
+      for(unsigned sb = 0; sb < n; sb++) {
+        out_ptr[sb] = block[n - 1 - sb][d];
+      }
     }
+    out_ptr += n;
   }
   return this->pdm_out_block_ptr;
 }

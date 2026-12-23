@@ -78,35 +78,36 @@ class Stage1Filter(object):
     S[:,P:] = sig_in
     return S
 
-  def _boot_logic(self, pdm_signal: np.ndarray) -> np.ndarray:
-    # Model StandardPdmRxService::ReplaceBootWords (PdmRx.hpp): each interleaved
-    # port word (32 // CHANS samples per channel) is replaced with silence until
-    # 2 consecutive port words are neither all-0 nor all-1.
+  def _boot_logic(self, pdm_signal: np.ndarray, block_samps: int) -> np.ndarray:
+    # Model StandardPdmRxService::GetPdmBlock (PdmRx.hpp): per channel, each PdmRx
+    # block is replaced with silence until a block whose two newest 32-sample words
+    # are neither all-0 nor all-1. That block is replaced too.
     pdm_signal = pdm_signal.copy()
-    spw = 32 // pdm_signal.shape[0]
-    silence = np.tile([-1, 1], spw // 2)  # 0x55555555 per channel
+    silence = np.tile([-1, 1], block_samps // 2)  # 0x55555555 per word
 
-    good_words = 0
-    for start in range(0, pdm_signal.shape[1], spw):
-      word = pdm_signal[:,start:start+spw]
-      bad_word = np.all(word == 1) or np.all(word == -1)
-      pdm_signal[:,start:start+spw] = silence[:word.shape[1]]
-      good_words = 0 if bad_word else good_words + 1
-      if good_words > 1:
-        break
+    for ch in range(pdm_signal.shape[0]):
+      for start in range(0, pdm_signal.shape[1], block_samps):
+        blk = pdm_signal[ch,start:start+block_samps]
+        newest = blk[:len(blk) // 32 * 32].reshape(-1, 32)[-2:]
+        ready = len(newest) > 0 and not any(np.all(w == 1) or np.all(w == -1) for w in newest)
+        pdm_signal[ch,start:start+block_samps] = silence[:len(blk)]
+        if ready:
+          break
 
     return pdm_signal
 
 
-  def FilterInt16(self, pdm_signal: np.ndarray, boot=False) -> np.ndarray:
+  def FilterInt16(self, pdm_signal: np.ndarray, boot_block_samps=None) -> np.ndarray:
+    """boot_block_samps: PdmRx block size in samples per channel, to model boot
+    handling; None to skip it."""
     if pdm_signal.ndim == 1:
       pdm_signal = pdm_signal[np.newaxis,:]
     CHANS, SAMPS_IN = pdm_signal.shape
     Q = self.DecimationFactor
     N_pcm = SAMPS_IN // self.DecimationFactor
 
-    if boot:
-      pdm_signal = self._boot_logic(pdm_signal)
+    if boot_block_samps:
+      pdm_signal = self._boot_logic(pdm_signal, boot_block_samps)
 
     S = self._pad_input(pdm_signal)
     coefs = self.Coef.astype(np.int32)[:,np.newaxis]
@@ -240,8 +241,8 @@ class TwoStageFilter(object):
   def NumStages(self):
     return 2
 
-  def Filter(self, pdm_signal: np.ndarray, stg1_only=False, boot=False) -> np.ndarray:
-    s1_output = self.s1.FilterInt16(pdm_signal, boot=boot)
+  def Filter(self, pdm_signal: np.ndarray, stg1_only=False, boot_block_samps=None) -> np.ndarray:
+    s1_output = self.s1.FilterInt16(pdm_signal, boot_block_samps=boot_block_samps)
     if stg1_only:
       return s1_output
     else:
@@ -262,8 +263,8 @@ class ThreeStageFilter(object):
   def NumStages(self):
     return 3
 
-  def Filter(self, pdm_signal: np.ndarray, boot=False) -> np.ndarray:
-    s1_output = self.s1.FilterInt16(pdm_signal, boot=boot)
+  def Filter(self, pdm_signal: np.ndarray, boot_block_samps=None) -> np.ndarray:
+    s1_output = self.s1.FilterInt16(pdm_signal, boot_block_samps=boot_block_samps)
     s2_output = self.s2.FilterInt32(s1_output)
     return self.s3.FilterInt32(s2_output)
 

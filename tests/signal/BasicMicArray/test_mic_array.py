@@ -40,18 +40,24 @@ from mic_array_shared import MicArraySharedBase
 MAX_DIFF_TH = 12
 
 def add_boot_prefix(signal: np.ndarray, block_samps: int):
-  """Overwrite the start of a PDM signal with stuck port words to exercise PdmRx boot handling.
+  """Overwrite the start of a PDM signal with stuck words to exercise PdmRx boot handling.
 
-  Stuck words cross the first block boundary, a good/bad/good sequence resets the
-  good-word count, and the releasing pair of good words is split across the second
-  block boundary.
+  Per channel: stuck words cross the first block boundary, then a good word followed by
+  a bad word, then stuck words up to a single good word at the end of a block, so only a
+  later block has two good newest words. Channels alternate stuck levels and each
+  channel's stuck run ends one word later than the previous one.
   """
-  spw = 32 // signal.shape[0] # samples per channel in one port word
-  assert block_samps >= 4 * spw
-  signal[:, :2*block_samps - spw] = 1         # stuck: all port bits 0
-  signal[:, block_samps + 2*spw:block_samps + 3*spw] = -1 # bad word after one good word
-  signal[:, block_samps + spw:block_samps + 2*spw] = np.tile([1, -1], spw // 2) # good
-  signal[:, 2*block_samps - spw:2*block_samps] = np.tile([1, -1], spw // 2)     # good, then random data
+  W = 32 # samples per PDM word
+  block_words = block_samps // W
+  first_good = block_words + 1 # word index; stuck words cross the first block boundary
+  boundary = -(-(first_good + 3) // block_words) * block_words # next block boundary after good, bad, stuck
+  good = np.tile([1, -1], W // 2)
+  for ch in range(signal.shape[0]):
+    release = (boundary - 1 + ch) * W
+    signal[ch, :release] = 1 if ch % 2 == 0 else -1                 # stuck
+    signal[ch, first_good*W:(first_good + 1)*W] = good              # good
+    signal[ch, (first_good + 1)*W:(first_good + 2)*W] = -1          # bad
+    signal[ch, release:release + W] = good                          # good, then random data
 
 with open(Path(__file__).parent / "test_params.json") as f:
     params = json.load(f)
@@ -137,11 +143,12 @@ class Test_BasicMicArray(MicArraySharedBase):
 
     # Generate random PDM signal
     sig = PdmSignal.random(chans, samp_total)
-    add_boot_prefix(sig.signal, samp_per_frame // frame_size)
+    block_samps = samp_per_frame // frame_size # PdmRx block size, per channel
+    add_boot_prefix(sig.signal, block_samps)
 
     # Compute the expected output
     # Note: This assumes DCOE is disabled (which it should be in this app)
-    expected = filter.Filter(sig.signal, boot=True)
+    expected = filter.Filter(sig.signal, boot_block_samps=block_samps)
 
     if self.print_output: print(f"Expected output: {expected}")
 
@@ -217,7 +224,7 @@ class Test_BasicMicArray(MicArraySharedBase):
 
     sig = PdmSignal.random(chans, samp_total)
 
-    expected = filter.Filter(sig.signal, stg1_only=stg1_only, boot=True)
+    expected = filter.Filter(sig.signal, stg1_only=stg1_only, boot_block_samps=samp_per_frame * output_frame_size)
 
     if self.print_output:
       print(f"Expected output: {expected}")
