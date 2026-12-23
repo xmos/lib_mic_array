@@ -157,7 +157,7 @@ pipeline {
     stage('Tests') {
       parallel {
         stage('XS3 Tests') {
-          agent {label 'xcore.ai'}
+          agent {label 'xcore.ai&&vrd'}
           stages {
             stage("Checkout and Build") {
               steps {
