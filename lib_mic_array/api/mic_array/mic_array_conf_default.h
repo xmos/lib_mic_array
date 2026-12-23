@@ -65,10 +65,16 @@
  * mics keep running through when the mic array is restarted.
  *
  * A larger change makes the mics reboot. See @ref MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US.
+ * Must be >= 1. To not ignore any data after a change, set
+ * @ref MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US to 0 instead.
  * Default: 16 -> changes of up to 1/16, such as 750 kHz to 768 kHz
 */
 #ifndef MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV
 # define MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV    (16)
+#else
+# if ((MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV) < 1)
+#  error MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV must be at least 1.
+# endif
 #endif
 
 /** @brief Time in microseconds to ignore PDM data for when the mic array is restarted with a PDM

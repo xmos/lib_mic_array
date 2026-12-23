@@ -21,6 +21,7 @@ TEST_GROUP_RUNNER(DcoeSampleFilter) {
   RUN_TEST_CASE(DcoeSampleFilter, states8);
   RUN_TEST_CASE(DcoeSampleFilter, states32);
   RUN_TEST_CASE(DcoeSampleFilter, settle);
+  RUN_TEST_CASE(DcoeSampleFilter, settle_limits);
 }
 
 TEST_GROUP(DcoeSampleFilter);
@@ -114,6 +115,25 @@ void test_DcoeSampleFilter_settle()
   }
 }
 
+// Booting channels are muted even with no samples to mute after boot, and full-scale DC is removed
+static
+void test_DcoeSampleFilter_settle_limits()
+{
+  const int32_t offset[2] = {INT32_MIN, INT32_MAX};
+  uint8_t booting[2] = {1, 1};
+
+  mic_array::DcoeSampleFilter<2> filter;
+  filter.Init(0, booting);
+
+  for(int r = 0; r < 20; r++){
+    int32_t sample[2] = {offset[0], offset[1]};
+    if(r == 10) booting[0] = booting[1] = 0;
+    filter.Filter(sample);
+    TEST_ASSERT_EQUAL_INT32(0, sample[0]);
+    TEST_ASSERT_EQUAL_INT32(0, sample[1]);
+  }
+}
+
 extern "C" {
 
 TEST(DcoeSampleFilter, states1)  { test_DcoeSampleFilter<1,1000>(); }
@@ -121,5 +141,6 @@ TEST(DcoeSampleFilter, states4)  { test_DcoeSampleFilter<4,1000>(); }
 TEST(DcoeSampleFilter, states8)  { test_DcoeSampleFilter<8,1000>(); }
 TEST(DcoeSampleFilter, states32) { test_DcoeSampleFilter<32,1000>(); }
 TEST(DcoeSampleFilter, settle)   { test_DcoeSampleFilter_settle(); }
+TEST(DcoeSampleFilter, settle_limits) { test_DcoeSampleFilter_settle_limits(); }
 
 }

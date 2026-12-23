@@ -17,6 +17,7 @@ int main(int argc, const char* argv[])
   RUN_TEST_GROUP(dcoe_state_init);
   RUN_TEST_GROUP(dcoe_filter);
   RUN_TEST_GROUP(DcoeSampleFilter);
+  RUN_TEST_GROUP(Decimator_history);
 
   RUN_TEST_GROUP(ma_frame_tx_rx);
   RUN_TEST_GROUP(ma_frame_tx_rx_transpose);

@@ -155,7 +155,7 @@ void mic_array::DcoeSampleFilter<MIC_COUNT>::Init(
   for(int k = 0; k < MIC_COUNT; k++)
     settle[k] = settle_samples;
   this->booting = booting;
-  settling = (settle_samples != 0);
+  settling = (settle_samples != 0) || (booting != nullptr);
 }
 
 
@@ -167,10 +167,12 @@ void mic_array::DcoeSampleFilter<MIC_COUNT>::FilterSettling(
 {
   settling = false;
   for(int k = 0; k < MIC_COUNT; k++){
-    if(settle[k]){
-      if(!booting || !booting[k]) settle[k]--;
-      // The state holds R * y[t-1] - x[t-1]. With y[t-1] = 0, this is -x[t-1].
-      state[k].prev_y = -(((int64_t)sample[k]) << 32);
+    const bool is_booting = booting && booting[k];
+    if(is_booting || settle[k]){
+      if(!is_booting) settle[k]--;
+      // The state holds R * y[t-1] - x[t-1]. With y[t-1] = 0, this is -x[t-1]. It is unsigned so that
+      // it wraps for INT32_MIN, and dcoe_filter() wraps it back when it adds the next sample.
+      state[k].prev_y = (int64_t)(0 - ((uint64_t)(uint32_t)sample[k] << 32));
       sample[k] = 0;
       settling = true;
     } else {

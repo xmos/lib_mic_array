@@ -100,6 +100,12 @@ With a 1-stage filter the DCOE filter isn't used, and the decimator mutes its ow
 way. When using the advanced usage model, set ``mic_array_decimator_conf_t.booting`` to
 ``PdmRx.Booting()`` before initialising the decimator.
 
+When restarting at a different PDM frequency, the default model also ignores the first PDM data, as
+the microphones keep sending data for a short time before they reboot. When using the advanced usage
+model, call ``PdmRx.IgnoreWords()`` after ``PdmRx.Init()`` and before starting the PDM clock, if the
+frequency has changed by more than 1/16. The number of 32-bit words for 1 ms is the new PDM frequency
+divided by 32000, which is 96 at 3.072 MHz.
+
 
 DCOE filter frequency response
 ------------------------------
