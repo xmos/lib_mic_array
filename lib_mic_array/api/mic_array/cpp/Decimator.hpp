@@ -327,14 +327,16 @@ void mic_array::Decimator<MIC_COUNT>
     uint32_t* hist = this->stage1.pdm_history_ptr + (mic * this->stage1.pdm_history_sz);
     for(unsigned k = 0; k < this->stage1.pdm_out_words_per_mic; k++) {
       hist[0] = *pdm_block++;
-      int32_t sample = fir_1x16_bit(hist, this->stage1.filter_coef);
+      *sample_out++ = fir_1x16_bit(hist, this->stage1.filter_coef);
       shift_buffer(hist);
+    }
+    if(__builtin_expect(this->stage1.mute_samples[mic] != 0, false)) {
       // PDM silence gives samples of exactly 0, so the count starts with the first mic data
-      if(this->stage1.mute_samples[mic] && sample) {
-        this->stage1.mute_samples[mic]--;
-        sample = 0;
+      int32_t* sample = sample_out - this->stage1.pdm_out_words_per_mic;
+      for(; sample < sample_out && this->stage1.mute_samples[mic]; sample++) {
+        if(*sample) this->stage1.mute_samples[mic]--;
+        *sample = 0;
       }
-      *sample_out++ = sample;
     }
   }
 }

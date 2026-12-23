@@ -154,11 +154,13 @@ void mic_array::DcoeSampleFilter<MIC_COUNT>::FilterSettling(
 }
 
 
+// Always inlined to avoid a second function call for every sample.
 template <unsigned MIC_COUNT>
+__attribute__((always_inline)) inline
 void mic_array::DcoeSampleFilter<MIC_COUNT>::Filter(
     int32_t sample[MIC_COUNT])
 {
-  if(settling){
+  if(__builtin_expect(settling, false)){
     this->FilterSettling(sample);
     return;
   }
