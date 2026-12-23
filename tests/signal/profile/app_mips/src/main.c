@@ -17,9 +17,10 @@ extern int main_tile_1(chanend_t c_audio_frames);
 
 DECLARE_CHAN(c)
 
+// The microphones are on tile 0, so main_tile_1() (which runs the mic array) is placed there.
 NETWORK_MAIN(
-  TILE_MAIN(main_tile_1, 1, (CHAN(c))),
-  TILE_MAIN(main_tile_0, 0, (CHAN(c)))
+  TILE_MAIN(main_tile_1, 0, (CHAN(c))),
+  TILE_MAIN(main_tile_0, 1, (CHAN(c)))
 )
 
 #endif

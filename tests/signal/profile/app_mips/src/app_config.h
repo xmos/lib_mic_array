@@ -10,7 +10,7 @@
 #include <timer.h>
 #include <vx4b_defines.h>
 #include <vx_ports.h>
-#define PORT_MCLK_IN    VX_PORT_1D 
-#define PORT_PDM_CLK    VX_PORT_1G 
-#define PORT_PDM_DATA   VX_PORT_1F 
+#define PORT_MCLK_IN    VX_PORT_1P /* X0D39 */
+#define PORT_PDM_CLK    VX_PORT_1L /* X0D35 */
+#define PORT_PDM_DATA   VX_PORT_1O /* X0D38 */
 #endif

@@ -20,11 +20,6 @@
 # error Application must not define the following as precompiler macros: CHANNELS_IN, CHANNELS_OUT.
 #endif
 
-// Set to 0 to treat microphones as already booted, e.g. when profiling without microphone data.
-#ifndef MIC_ARRAY_CONFIG_DETECT_MIC_BOOT
-# define MIC_ARRAY_CONFIG_DETECT_MIC_BOOT    (1)
-#endif
-
 using namespace std;
 extern "C" {
 
@@ -533,11 +528,7 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   this->blocks[1] = pdm_rx_config.pdm_in_double_buf + this->num_phases;
 
   static_assert(CHANNELS_OUT <= 32, "boot_pending holds one bit per output channel");
-#if MIC_ARRAY_CONFIG_DETECT_MIC_BOOT
   this->boot_pending = (CHANNELS_OUT == 32) ? 0xFFFFFFFF : ((1u << CHANNELS_OUT) - 1);
-#else
-  this->boot_pending = 0;
-#endif
   this->boot_prev_good = 0;
 
   // Booting channels leave their part of the output block untouched, so it holds PDM silence until they are ready.
@@ -646,17 +637,14 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
     unsigned d = this->channel_map[ch];
     if(pending & 1) {
       // block[0] holds the newest words. (w + 1) < 2 only for all-0s and all-1s words.
-      const uint32_t mask = 1u << ch;
-      const bool newest_good = (block[0][d] + 1) >= 2;
-      bool prev_good;
-      if(n > 1) {
-        prev_good = (block[1][d] + 1) >= 2;
-      } else {
-        prev_good = this->boot_prev_good & mask;
-        this->boot_prev_good = newest_good ? (this->boot_prev_good | mask) : (this->boot_prev_good & ~mask);
-      }
-      if(newest_good && prev_good) {
-        this->boot_pending &= ~mask;
+      if((block[0][d] + 1) >= 2) {
+        const uint32_t mask = 1u << ch;
+        if((n > 1) ? ((block[1][d] + 1) >= 2) : ((this->boot_prev_good & mask) != 0)) {
+          this->boot_pending &= ~mask;
+        }
+        this->boot_prev_good |= mask;
+      } else if(n == 1) {
+        this->boot_prev_good &= ~(1u << ch);
       }
       // The output block already holds PDM silence for this channel, set by Init().
     } else {

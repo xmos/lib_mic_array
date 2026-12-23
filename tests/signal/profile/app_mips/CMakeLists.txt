@@ -71,7 +71,6 @@ foreach(SAMP_FREQ   16000 32000 48000 "good_3_stage_filter_int.pkl")
                                                 -DMIC_ARRAY_CONFIG_MIC_COUNT=${N_MICS}
                                                 -DAPP_SAMP_FREQ=${APP_SAMP_FREQ}
                                                 -DUSE_CUSTOM_FILTER=${USE_CUSTOM_FILT}
-                                                -DMIC_ARRAY_CONFIG_DETECT_MIC_BOOT=0 # MIPS don't depend on the board's mics
                                                 -report)
             if(XMOS_IS_RV)
                 list(APPEND APP_COMPILER_FLAGS_${CONFIG} -DAPP_MIPS_NEW_VX4_TOOLCHAIN)

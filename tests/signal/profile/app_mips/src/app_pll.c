@@ -31,7 +31,7 @@ void app_pll_init(void)
     
     // [1] Mux 
     uint32_t DEVICE_PLL_MUX_VAL = 0x00000000;
-    DEVICE_PLL_MUX_VAL = VX_APP_CLK1_MUX_BIT_SET(DEVICE_PLL_MUX_VAL, 1);
+    DEVICE_PLL_MUX_VAL = VX_APP_CLK0_MUX_BIT_SET(DEVICE_PLL_MUX_VAL, 1); // tile 0 app clock
     DEVICE_PLL_MUX_VAL = VX_APP_CLK_IN_PHASE_BIT_SET(DEVICE_PLL_MUX_VAL, 1);
 
     // [2] PLL CTL
@@ -67,7 +67,7 @@ void app_pll_init(void)
     sswitch_reg_try_write(tileid, VX_SSB_CSR_CLK_SWITCH_CTRL_NUM, DEVICE_PLL_MUX_VAL);      // switch app clock to PLL1 output
     sswitch_reg_try_write(tileid, VX_SSB_CSR_PLL1_CTRL_NUM, DEVICE_PLL_CTL_VAL);            // configure PLL control register
     sswitch_reg_try_write(tileid, VX_SSB_CSR_PLL1_FRACN_CTRL_NUM, DEVICE_PLL_FRAC_NOM);     // configure PLL fractional control register
-    sswitch_reg_try_write(tileid, VX_SSB_CSR_APP_CLK1_DIV_NUM, DEVICE_PLL_DIV_0);           // configure app clock divider
+    sswitch_reg_try_write(tileid, VX_SSB_CSR_APP_CLK0_DIV_NUM, DEVICE_PLL_DIV_0);           // configure app clock divider
     delay_1ms();
 }
 
