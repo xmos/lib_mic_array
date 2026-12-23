@@ -20,6 +20,11 @@
 # error Application must not define the following as precompiler macros: CHANNELS_IN, CHANNELS_OUT.
 #endif
 
+// Set to 0 to treat microphones as already booted, e.g. when profiling without microphone data.
+#ifndef MIC_ARRAY_CONFIG_DETECT_MIC_BOOT
+# define MIC_ARRAY_CONFIG_DETECT_MIC_BOOT    (1)
+#endif
+
 using namespace std;
 extern "C" {
 
@@ -522,7 +527,15 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   this->blocks[1] = pdm_rx_config.pdm_in_double_buf + this->num_phases;
 
   static_assert(CHANNELS_OUT <= 32, "boot_pending holds one bit per output channel");
+#if MIC_ARRAY_CONFIG_DETECT_MIC_BOOT
   this->boot_pending = (CHANNELS_OUT == 32) ? 0xFFFFFFFF : ((1u << CHANNELS_OUT) - 1);
+#else
+  this->boot_pending = 0;
+#endif
+
+  // Booting channels leave their part of the output block untouched, so it holds PDM silence until they are ready.
+  for(unsigned k = 0; k < CHANNELS_OUT * this->pdm_out_words_per_channel; k++)
+    this->pdm_out_block_ptr[k] = 0x55555555;
 
   for(int k = 0; k < CHANNELS_OUT; k++)
     this->channel_map[k] = k;
@@ -629,11 +642,7 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
       if(((block[0][d] + 1) >= 2) && ((block[second_newest][d] + 1) >= 2)) {
         this->boot_pending &= ~(1u << ch);
       }
-      // volatile keeps this short loop inline; a memset() call costs more than the copy it replaces.
-      volatile uint32_t *silence_ptr = out_ptr;
-      for(unsigned sb = 0; sb < n; sb++) {
-        silence_ptr[sb] = 0x55555555; // PDM silence
-      }
+      // The output block already holds PDM silence for this channel, set by Init().
     } else {
       for(unsigned sb = 0; sb < n; sb++) {
         out_ptr[sb] = block[n - 1 - sb][d];
