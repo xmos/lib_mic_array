@@ -357,6 +357,11 @@ namespace  mic_array {
        */
       uint32_t boot_pending;
 
+      /**
+       * @brief Copy a deinterleaved block to the output while any channel is still booting.
+       */
+      void CopyBootBlock(uint32_t (*block)[CHANNELS_IN]);
+
     public:
 
       /**
@@ -593,13 +598,34 @@ uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   mic_array::deinterleave_pdm_samples<CHANNELS_IN>(full_block, n);
 
   uint32_t (*block)[CHANNELS_IN] = (uint32_t (*)[CHANNELS_IN]) full_block;
-  const uint32_t pending = this->boot_pending;
+  if(this->boot_pending) {
+    this->CopyBootBlock(block);
+    return this->pdm_out_block_ptr;
+  }
   uint32_t *out_ptr = this->pdm_out_block_ptr;
   for(int ch = 0; ch < CHANNELS_OUT; ch++) {
     unsigned d = this->channel_map[ch];
-    if(pending & (1u << ch)) {
+    for(unsigned sb = 0; sb < n; sb++) {
+      out_ptr[sb] = block[n - 1 - sb][d];
+    }
+    out_ptr += n;
+  }
+  return this->pdm_out_block_ptr;
+}
+
+// Kept out of line so that GetPdmBlock() doesn't save registers for the boot path on every block.
+template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
+__attribute__((noinline))
+void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
+    ::CopyBootBlock(uint32_t (*block)[CHANNELS_IN])
+{
+  const unsigned n = this->pdm_out_words_per_channel;
+  const unsigned second_newest = (n > 1) ? 1 : 0;
+  uint32_t *out_ptr = this->pdm_out_block_ptr;
+  for(int ch = 0; ch < CHANNELS_OUT; ch++) {
+    unsigned d = this->channel_map[ch];
+    if(this->boot_pending & (1u << ch)) {
       // block[0] holds the newest words. (w + 1) < 2 only for all-0s and all-1s words.
-      const unsigned second_newest = (n > 1) ? 1 : 0;
       if(((block[0][d] + 1) >= 2) && ((block[second_newest][d] + 1) >= 2)) {
         this->boot_pending &= ~(1u << ch);
       }
@@ -615,7 +641,6 @@ uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
     }
     out_ptr += n;
   }
-  return this->pdm_out_block_ptr;
 }
 
 template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
