@@ -39,6 +39,11 @@ namespace  mic_array {
       /**
        * @brief Do nothing.
        */
+      void Init() {};
+
+      /**
+       * @brief Do nothing.
+       */
       void Filter(int32_t sample[MIC_COUNT]) {};
   };
 

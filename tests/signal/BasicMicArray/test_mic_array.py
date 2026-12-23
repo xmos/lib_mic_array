@@ -196,13 +196,14 @@ class Test_BasicMicArray(MicArraySharedBase):
     assert result_diff <= MAX_DIFF_TH, f"result_diff = {result_diff} exceeds MAX_DIFF_TH = {MAX_DIFF_TH}"
 
 
-  @pytest.mark.parametrize("chans", [1, 2], ids=["1mic_override", "2mic"])
-  def test_BasicMicArrayOneStageFilter(self, request, chans):
+  @pytest.mark.parametrize("chans, output_frame_size", [(1, 2), (2, 2), (2, 1)], ids=["1mic_override", "2mic", "2mic_1smp"])
+  def test_BasicMicArrayOneStageFilter(self, request, chans, output_frame_size):
     """Verify sample-level correctness of the 1-stage filter path using small_768k_to_12k_filter_int.pkl.
 
-    Tests two configurations of the stage-1-only decimator:
+    Tests three configurations of the stage-1-only decimator:
     - chans=1: 1-mic override enabled (MIC_ARRAY_CONFIG_MIC_COUNT set > 1 in the build, overridden at runtime to 1).
     - chans=2: no override, 2-mic normal operation.
+    - chans=2, output_frame_size=1: one PDM word per channel in each PdmRx block.
 
     Generates random PDM input, computes the expected output via the Python stage-1 filter,
     then compares against the xcore device output sample-by-sample within a fixed tolerance.
@@ -218,13 +219,13 @@ class Test_BasicMicArray(MicArraySharedBase):
     decimator_stgs = 1
     # --- num decimator stages dependent behaviour ---
     stg1_only = (decimator_stgs == 1)
-    output_frame_size = 2 if stg1_only else 1
     samp_total = samp_per_frame * frames * output_frame_size
     device_output_delay_samps = 0 if stg1_only else 1
     sample_override = frames * output_frame_size if stg1_only else None
     # -------------------------------------------------
 
     sig = PdmSignal.random(chans, samp_total)
+    add_boot_prefix(sig.signal, samp_per_frame * output_frame_size)
 
     expected = filter.Filter(sig.signal, stg1_only=stg1_only, boot_block_samps=samp_per_frame * output_frame_size)
 
@@ -235,7 +236,7 @@ class Test_BasicMicArray(MicArraySharedBase):
     if chans == 1:
       cfg = f"{decimator_stgs}stg_filter_1mic_override"
     elif chans == 2:
-      cfg = f"{decimator_stgs}stg_filter"
+      cfg = f"{decimator_stgs}stg_filter" + ("_1smp" if output_frame_size == 1 else "")
 
     xe_path = device_executable(request, cfg)
 

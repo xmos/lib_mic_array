@@ -46,6 +46,10 @@ template <typename TMics>
 static inline void init_from_conf(TMics*& mics_ptr, pdm_rx_resources_t* pdm_res, mic_array_conf_t* conf)
 {
   mics_ptr->Decimator.Init(conf->decimator_conf, conf->pdmrx_conf.pdm_out_words_per_channel);
+  if (pdm_freq_changed(pdm_res)) {
+    mics_ptr->Decimator.ClearHistory();
+    mics_ptr->SampleFilter.Init();
+  }
   mics_ptr->PdmRx.Init(pdm_res->p_pdm_mics, conf->pdmrx_conf);
   if (conf->pdmrx_conf.channel_map) {
     mics_ptr->PdmRx.MapChannels(conf->pdmrx_conf.channel_map);

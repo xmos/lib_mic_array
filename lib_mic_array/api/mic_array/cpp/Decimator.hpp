@@ -116,6 +116,14 @@ class Decimator
     void Init(mic_array_decimator_conf_t &decimator_conf, unsigned pdm_out_words_per_mic);
 
     /**
+     * @brief Zero the filter history of the stages after the first.
+     *
+     * @ref Init sets the first stage history to PDM silence, but leaves the other stages unchanged.
+     * Must be called after @ref Init.
+     */
+    void ClearHistory();
+
+    /**
      * @brief Process one block of PDM data through the 2-stage decimator.
      *
      * Processes a block of PDM data to produce an output sample from the
@@ -212,6 +220,21 @@ void mic_array::Decimator<MIC_COUNT>
                           decimator_conf.filter_conf[2].num_taps, decimator_conf.filter_conf[2].coef, decimator_conf.filter_conf[2].shr);
     }
     this->stage3.decimation_factor = decimator_conf.filter_conf[2].decimation_factor;
+  }
+}
+
+
+template <unsigned MIC_COUNT>
+void mic_array::Decimator<MIC_COUNT>
+    ::ClearHistory()
+{
+  for(int k = 0; k < MIC_COUNT; k++){
+    if(this->num_stages >= 2) {
+      memset(this->stage2.filters[k].state, 0, sizeof(int32_t) * this->stage2.filters[k].num_taps);
+    }
+    if(this->num_stages == 3) {
+      memset(this->stage3.filters[k].state, 0, sizeof(int32_t) * this->stage3.filters[k].num_taps);
+    }
   }
 }
 

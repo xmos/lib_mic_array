@@ -66,6 +66,7 @@ enum {
     START = 1,
     RECEIVE,
     SHUTDOWN,
+    RESTART,
 };
 
 typedef struct {
@@ -206,6 +207,83 @@ static void test_schan_partially_full(chanend_t c_pdm_in, chanend_t c_sync, fs_c
 }
 
 /**
+ * @brief Run the mic array at one PDM frequency, with the same word repeated on every channel.
+ *
+ * @param pdm_freq      - PDM frequency, in Hz
+ * @param words         - PDM word to send in each block
+ * @param num_blocks    - number of blocks to send
+ * @param block_peak    - peak output magnitude of each block
+ * @returns time taken by mic_array_init(), in reference clock ticks
+ */
+static unsigned run_restart(chanend_t c_pdm_in, chanend_t c_sync, unsigned pdm_freq, const uint32_t *words,
+                            int num_blocks, uint32_t *block_peak)
+{
+    const unsigned stg2_df = 6;
+    const unsigned samp_freq = pdm_freq/32/stg2_df;
+    const int block_words = MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME*MIC_ARRAY_CONFIG_MIC_COUNT*stg2_df;
+    chan_out_word(c_sync, RESTART);
+    chan_out_word(c_sync, pdm_freq);
+    chan_out_word(c_sync, samp_freq);
+    chan_out_word(c_sync, num_blocks);
+    const unsigned init_ticks = chan_in_word(c_sync);
+
+    for(int b = 0; b < num_blocks; b++)
+    {
+        for(int i = 0; i < block_words; i++)
+        {
+            s_chan_out_word(c_pdm_in, words[b]);
+            hwtimer_delay_ticks(inter_sample_delay);
+        }
+        block_peak[b] = chan_in_word(c_sync);
+    }
+
+    const fs_config_t fs_cfg = {samp_freq, stg2_df, (unsigned)block_words, 0};
+    send_cmd(c_sync, c_pdm_in, SHUTDOWN, &fs_cfg);
+    return init_ticks;
+}
+
+/**
+ * @brief Test restarts at a different PDM frequency.
+ *
+ * Checks that every restart waits for the mics to boot again, that the PDM clock is held stopped only
+ * for a large frequency change, and that no filter history is carried over such a change.
+ */
+static void test_pdm_freq_change(chanend_t c_pdm_in, chanend_t c_sync)
+{
+    printf("%s\n", __func__);
+    const int stuck_blocks = 3, num_blocks = 40;
+    const uint32_t loud_min = 1 << 24;
+    const unsigned hold_ticks = MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US * XS1_TIMER_MHZ;
+    const unsigned freqs[] = {1536000, 3072000, 1536000}; // the tests above ran at PDM_FREQ
+    uint32_t boot[num_blocks], quiet[num_blocks], peak[num_blocks];
+    for(int b = 0; b < num_blocks; b++)
+    {
+        // Bits of the two mics are interleaved: 0xFC is 0b1110 on each mic, 0x33 is 0b0101
+        boot[b] = (b < stuck_blocks) ? 0 : 0xFCFCFCFC;
+        quiet[b] = 0x33333333;
+    }
+    static_assert(MIC_ARRAY_CONFIG_MIC_COUNT == 2, "PDM words are interleaved for 2 mics");
+
+    // Stuck words, and the block that ends boot, are silent after each change
+    for(unsigned k = 0; k < sizeof(freqs)/sizeof(freqs[0]); k++)
+    {
+        assert(run_restart(c_pdm_in, c_sync, freqs[k], boot, num_blocks, peak) >= hold_ticks);
+        for(int b = 0; b <= stuck_blocks; b++) assert(peak[b] == 0);
+        assert(peak[num_blocks-1] > loud_min);
+    }
+
+    // The clock isn't held for a small change, or when the frequency is unchanged
+    assert(run_restart(c_pdm_in, c_sync, 1584000, boot, num_blocks, peak) < hold_ticks);
+    assert(run_restart(c_pdm_in, c_sync, 1584000, boot, num_blocks, peak) < hold_ticks);
+
+    // The loud signal above must not leak into the output after a large change
+    assert(run_restart(c_pdm_in, c_sync, 3072000, quiet, num_blocks, peak) >= hold_ticks);
+    for(int b = 0; b < num_blocks; b++) assert(peak[b] == 0);
+
+    printf("%s PASS\n", __func__);
+}
+
+/**
  * @brief mic array task
  *
  * @param c_pdm_in - chanend over which to receive pdm samples
@@ -215,7 +293,10 @@ void app_mic(chanend_t c_pdm_in, chanend_t c_frames_out)
 {
     while(1) {
         int fs = chan_in_word(c_frames_out);
+        pdm_res.pdm_freq = chan_in_word(c_frames_out);
+        unsigned init_start = get_reference_time();
         mic_array_init(&pdm_res, NULL, fs);
+        chan_out_word(c_frames_out, get_reference_time() - init_start);
         _mic_array_override_pdm_port((port_t)c_pdm_in); // get pdm input from channel instead of port.
                                                   // mic_array_init() calls mic_array_resources_configure which would crash
                                                   // if a chanend were to be passed instead of a port for the pdm data port, so
@@ -260,6 +341,30 @@ void app_mic_interface(chanend_t c_sync, chanend_t c_frames_out)
         {
             int fs = chan_in_word(c_sync);
             chan_out_word(c_frames_out, fs);
+            chan_out_word(c_frames_out, PDM_FREQ);
+            (void)chan_in_word(c_frames_out); // time taken by mic_array_init()
+        }
+        if(cmd == RESTART)
+        {
+            unsigned pdm_freq = chan_in_word(c_sync);
+            int fs = chan_in_word(c_sync);
+            int num_blocks = chan_in_word(c_sync);
+            chan_out_word(c_frames_out, fs);
+            chan_out_word(c_frames_out, pdm_freq);
+            chan_out_word(c_sync, chan_in_word(c_frames_out));
+            for(int b = 0; b < num_blocks; b++)
+            {
+                const int len = MIC_ARRAY_CONFIG_MIC_COUNT * MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME;
+                int32_t audio_frame[len];
+                uint32_t peak = 0;
+                ma_frame_rx(audio_frame, c_frames_out, MIC_ARRAY_CONFIG_MIC_COUNT, MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME);
+                for(int i = 0; i < len; i++)
+                {
+                    uint32_t mag = (audio_frame[i] < 0) ? -(uint32_t)audio_frame[i] : audio_frame[i];
+                    peak = (mag > peak) ? mag : peak;
+                }
+                chan_out_word(c_sync, peak);
+            }
         }
         if(cmd == RECEIVE)
         {
@@ -284,8 +389,9 @@ void app_mic_interface(chanend_t c_sync, chanend_t c_frames_out)
  * app_mic_interface() to start/receive frame from/shutdown mic array at appropriate times.
  *
  * The tests test shutting the mic array at various states of the mic and the pdmrx threads. They check that
- * the mic array can shutdown and start without hanging. They don't test the validity of frames received from
- * the mic array in any way - just that after a restart, the app is able to receive frames from the mic array.
+ * the mic array can shutdown and start without hanging. Apart from test_pdm_freq_change(), they don't test the
+ * validity of frames received from the mic array in any way - just that after a restart, the app is able to
+ * receive frames from the mic array.
  *
  * @param c_pdm_in - chanend over which to send 'pdm' data to the mic array.
  *                   This is used instead of a port for simplicity (not requiring clk setup etc.)
@@ -323,6 +429,9 @@ void app_controller(chanend_t c_pdm_in, chanend_t c_sync)
     // mic thread is blocked on ma_frame_tx
     // pdmrx thread is not blocked and there is 1 pending frame in the schan between pdmrx and decimator
     test_schan_partially_full(c_pdm_in, c_sync, &fs_config);
+
+    // test restarting at a different PDM frequency
+    test_pdm_freq_change(c_pdm_in, c_sync);
 
     printf("PASS\n");
     exit(0);

@@ -239,6 +239,14 @@ again to restart the mic array.
 
 .. note::
 
+  The PDM frequency can also be changed across a restart. Microphones keep sending data for a
+  short time after their clock changes and then reboot, so if the frequency changes by more than
+  1/16 the PDM clock is held stopped for :c:macro:`MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US` before it
+  is restarted. Any change to the master clock frequency must be made before the mic array is
+  initialised.
+
+.. note::
+
   The same shutdown-restart cycle is used to switch between single-mic and
   multi-mic operation at runtime. See :ref:`mic_switching` for details.
 

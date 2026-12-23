@@ -80,16 +80,18 @@ class Stage1Filter(object):
 
   def _boot_logic(self, pdm_signal: np.ndarray, block_samps: int) -> np.ndarray:
     # Model StandardPdmRxService::CopyBootBlock (PdmRx.hpp): per channel, each PdmRx
-    # block is replaced with silence until a block whose two newest 32-sample words
-    # are neither all-0 nor all-1. That block is replaced too.
+    # block is replaced with silence until a block where the two newest 32-sample words
+    # received are neither all-0 nor all-1. That block is replaced too.
+    sig_in = pdm_signal
     pdm_signal = pdm_signal.copy()
     silence = np.tile([-1, 1], block_samps // 2)  # 0x55555555 per word
 
     for ch in range(pdm_signal.shape[0]):
       for start in range(0, pdm_signal.shape[1], block_samps):
-        blk = pdm_signal[ch,start:start+block_samps]
-        newest = blk[:len(blk) // 32 * 32].reshape(-1, 32)[-2:]
-        ready = len(newest) > 0 and not any(np.all(w == 1) or np.all(w == -1) for w in newest)
+        blk = sig_in[ch,start:start+block_samps]
+        end = start + len(blk) // 32 * 32
+        newest = sig_in[ch,max(0, end-64):end].reshape(-1, 32)
+        ready = len(newest) == 2 and not any(np.all(w == 1) or np.all(w == -1) for w in newest)
         pdm_signal[ch,start:start+block_samps] = silence[:len(blk)]
         if ready:
           break

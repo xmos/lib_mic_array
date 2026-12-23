@@ -358,9 +358,15 @@ namespace  mic_array {
        *
        * During boot a microphone's data may read all 0s or all 1s. A booting channel
        * outputs PDM silence for the whole block, and becomes ready once the two newest
-       * words of a block are neither.
+       * words received are neither.
        */
       uint32_t boot_pending;
+
+      /**
+       * @brief Bit `k` is set if the previous word of booting channel `k` was neither all 0s
+       * nor all 1s. Only used when blocks hold one word per channel.
+       */
+      uint32_t boot_prev_good;
 
       /**
        * @brief Copy a deinterleaved block to the output while any channel is still booting.
@@ -532,6 +538,7 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
 #else
   this->boot_pending = 0;
 #endif
+  this->boot_prev_good = 0;
 
   // Booting channels leave their part of the output block untouched, so it holds PDM silence until they are ready.
   for(unsigned k = 0; k < CHANNELS_OUT * this->pdm_out_words_per_channel; k++)
@@ -639,8 +646,17 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
     unsigned d = this->channel_map[ch];
     if(pending & 1) {
       // block[0] holds the newest words. (w + 1) < 2 only for all-0s and all-1s words.
-      if(((block[0][d] + 1) >= 2) && ((block[(n > 1) ? 1 : 0][d] + 1) >= 2)) {
-        this->boot_pending &= ~(1u << ch);
+      const uint32_t mask = 1u << ch;
+      const bool newest_good = (block[0][d] + 1) >= 2;
+      bool prev_good;
+      if(n > 1) {
+        prev_good = (block[1][d] + 1) >= 2;
+      } else {
+        prev_good = this->boot_prev_good & mask;
+        this->boot_prev_good = newest_good ? (this->boot_prev_good | mask) : (this->boot_prev_good & ~mask);
+      }
+      if(newest_good && prev_good) {
+        this->boot_pending &= ~mask;
       }
       // The output block already holds PDM silence for this channel, set by Init().
     } else {

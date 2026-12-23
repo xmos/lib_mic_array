@@ -2,10 +2,14 @@
 // This Software is subject to the terms of the XMOS Public Licence: Version 1.
 
 #include "mic_array.h"
+#include "mic_array_task_internal.hpp"
 
 #include <platform.h>
 #include <xs1.h>
 #include <xscope.h>
+#include <timer.h>
+#include <xcore/clock.h>
+#include <xcore/hwtimer.h>
 
 #include <stdio.h>
 #include <stdint.h>
@@ -58,9 +62,29 @@ void mic_array_inpw8(const port_t p_pdm_mics)
   #endif 
 }
 
+static unsigned last_pdm_freq = 0; // PDM frequency last started, 0 before the first start
+
+unsigned pdm_freq_changed(const pdm_rx_resources_t* pdm_res)
+{
+  const unsigned diff = (pdm_res->pdm_freq > last_pdm_freq) ? (pdm_res->pdm_freq - last_pdm_freq)
+                                                            : (last_pdm_freq - pdm_res->pdm_freq);
+  // Mics keep running through changes of up to 1/16, such as 750 kHz to 768 kHz.
+  return MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US && (last_pdm_freq != 0) && (diff > last_pdm_freq / 16);
+}
+
 void mic_array_pdm_clock_start(
     pdm_rx_resources_t* pdm_res)
 {
+  if(pdm_freq_changed(pdm_res)) {
+    // Mics keep sending data for a short time after the clock changes, before they reboot.
+    // Holding the clock stopped makes them reboot before any data is captured.
+    clock_stop(pdm_res->clock_a);
+    const uint32_t start = get_reference_time();
+    while((get_reference_time() - start) < (MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US * XS1_TIMER_MHZ));
+    port_clear_buffer(pdm_res->p_pdm_mics);
+  }
+  last_pdm_freq = pdm_res->pdm_freq;
+
   if( pdm_res->clock_b != 0 ) {
 
     port_clear_buffer(pdm_res->p_pdm_mics);
