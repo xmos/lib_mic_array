@@ -633,13 +633,13 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
     ::CopyBootBlock(uint32_t (*block)[CHANNELS_IN])
 {
   const unsigned n = this->pdm_out_words_per_channel;
-  const unsigned second_newest = (n > 1) ? 1 : 0;
+  uint32_t pending = this->boot_pending; // bit 0 is the current channel
   uint32_t *out_ptr = this->pdm_out_block_ptr;
-  for(int ch = 0; ch < CHANNELS_OUT; ch++) {
+  for(int ch = 0; ch < CHANNELS_OUT; ch++, pending >>= 1) {
     unsigned d = this->channel_map[ch];
-    if(this->boot_pending & (1u << ch)) {
+    if(pending & 1) {
       // block[0] holds the newest words. (w + 1) < 2 only for all-0s and all-1s words.
-      if(((block[0][d] + 1) >= 2) && ((block[second_newest][d] + 1) >= 2)) {
+      if(((block[0][d] + 1) >= 2) && ((block[(n > 1) ? 1 : 0][d] + 1) >= 2)) {
         this->boot_pending &= ~(1u << ch);
       }
       // The output block already holds PDM silence for this channel, set by Init().
