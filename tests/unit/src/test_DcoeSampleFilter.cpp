@@ -93,16 +93,15 @@ void test_DcoeSampleFilter_settle()
   const int32_t offset[CHANS] = {0x10000000, -0x20000000, 0x7FFF0000};
   const int start[CHANS] = {0, 4, 20};
   const int32_t step = 0x1000;
-  uint32_t booting;
+  uint8_t booting[CHANS];
 
   mic_array::DcoeSampleFilter<CHANS> filter;
-  filter.Init(SETTLE, &booting);
+  filter.Init(SETTLE, booting);
 
   for(int r = 0; r < 40; r++){
     int32_t sample[CHANS];
-    booting = 0;
     for(int k = 0; k < CHANS; k++){
-      if(r < start[k]) booting |= 1 << k;
+      booting[k] = (r < start[k]);
       sample[k] = (r < start[k]) ? 0x100 : offset[k] + ((r >= start[k] + SETTLE + 2) ? step : 0);
     }
 

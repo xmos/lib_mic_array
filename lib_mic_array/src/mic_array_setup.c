@@ -68,8 +68,8 @@ unsigned pdm_ignore_words(const pdm_rx_resources_t* pdm_res)
   if((last_pdm_freq == 0) || (diff <= last_pdm_freq / MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV)) {
     return 0;
   }
-  // Rounded up to a whole number of 32-bit words
-  return ((pdm_res->pdm_freq / 1000) * MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US + 31999) / 32000;
+  // Rounded up, first to a whole number of kHz and then to a whole number of 32-bit words
+  return (((pdm_res->pdm_freq + 999) / 1000) * MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US + 31999) / 32000;
 }
 
 void mic_array_pdm_clock_start(

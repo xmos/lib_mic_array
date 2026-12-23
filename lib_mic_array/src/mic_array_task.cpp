@@ -45,9 +45,10 @@ void init_mic_array_storage()
 template <typename TMics>
 static inline void init_from_conf(TMics*& mics_ptr, pdm_rx_resources_t* pdm_res, mic_array_conf_t* conf)
 {
+  conf->decimator_conf.booting = mics_ptr->PdmRx.Booting();
   mics_ptr->Decimator.Init(conf->decimator_conf, conf->pdmrx_conf.pdm_out_words_per_channel);
   // The extra sample is for the block that ends boot, which is still PDM silence
-  mics_ptr->SampleFilter.Init(mics_ptr->Decimator.HistorySamples() + 1, mics_ptr->PdmRx.BootPending());
+  mics_ptr->SampleFilter.Init(mics_ptr->Decimator.HistorySamples() + 1, mics_ptr->PdmRx.Booting());
   mics_ptr->PdmRx.Init(pdm_res->p_pdm_mics, conf->pdmrx_conf);
   mics_ptr->PdmRx.IgnoreWords(pdm_ignore_words(pdm_res));
   if (conf->pdmrx_conf.channel_map) {

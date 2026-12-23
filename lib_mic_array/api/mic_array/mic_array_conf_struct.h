@@ -83,6 +83,18 @@ typedef struct {
      * Must be >= 1.
      */
     unsigned num_filter_stages;
+
+    /**
+     * @brief Array of flags, one per mic, non-zero while each mic is booting. May be NULL.
+     * @details
+     * Only used with a 1-stage filter, where the decimator mutes each mic until it has booted.
+     * If NULL, the mics are taken as booted.
+     *
+     * mic_array_init_custom_filter() sets this, and overwrites any value set by the application. It
+     * only needs to be set when initialising a mic_array::Decimator directly, to the pointer
+     * returned by mic_array::StandardPdmRxService::Booting().
+     */
+    const uint8_t *booting;
 }mic_array_decimator_conf_t;
 
 /**

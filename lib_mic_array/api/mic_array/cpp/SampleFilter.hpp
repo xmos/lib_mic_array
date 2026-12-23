@@ -39,7 +39,7 @@ namespace  mic_array {
       /**
        * @brief Do nothing.
        */
-      void Init(unsigned settle_samples = 0, const uint32_t* booting = nullptr) {};
+      void Init(unsigned settle_samples = 0, const uint8_t* booting = nullptr) {};
 
       /**
        * @brief Do nothing.
@@ -79,9 +79,9 @@ namespace  mic_array {
       unsigned settle[MIC_COUNT];
 
       /**
-       * @brief Bit `k` of this word is set while the mic of channel `k` is booting. May be null.
+       * @brief `booting[k]` is set while the mic of channel `k` is booting. May be null.
        */
-      const uint32_t* booting;
+      const uint8_t* booting;
 
       /**
        * @brief Set while any channel is still being muted.
@@ -120,11 +120,11 @@ namespace  mic_array {
        * `settle_samples` samples. The filter starts from the last of these samples.
        *
        * @param settle_samples  Number of samples to mute on each channel once its mic has booted.
-       * @param booting         Word with bit `k` set while the mic of channel `k` is booting, see
-       *                        `StandardPdmRxService::BootPending()`. It is read on every muted
+       * @param booting         Array of `MIC_COUNT` flags, set while the mic of each channel is booting,
+       *                        see `StandardPdmRxService::Booting()`. It is read on every muted
        *                        sample. If null, the samples are counted from the first one.
        */
-      void Init(unsigned settle_samples = 0, const uint32_t* booting = nullptr);
+      void Init(unsigned settle_samples = 0, const uint8_t* booting = nullptr);
 
       /**
        * @brief Apply DCOE filter on samples.
@@ -149,7 +149,7 @@ namespace  mic_array {
 template <unsigned MIC_COUNT>
 void mic_array::DcoeSampleFilter<MIC_COUNT>::Init(
     unsigned settle_samples,
-    const uint32_t* booting)
+    const uint8_t* booting)
 {
   dcoe_state_init(&state[0], MIC_COUNT);
   for(int k = 0; k < MIC_COUNT; k++)
@@ -165,11 +165,10 @@ __attribute__((noinline))
 void mic_array::DcoeSampleFilter<MIC_COUNT>::FilterSettling(
     int32_t sample[MIC_COUNT])
 {
-  const uint32_t pending = booting ? *booting : 0;
   settling = false;
   for(int k = 0; k < MIC_COUNT; k++){
     if(settle[k]){
-      if(!((pending >> k) & 1)) settle[k]--;
+      if(!booting || !booting[k]) settle[k]--;
       // The state holds R * y[t-1] - x[t-1]. With y[t-1] = 0, this is -x[t-1].
       state[k].prev_y = -(((int64_t)sample[k]) << 32);
       sample[k] = 0;

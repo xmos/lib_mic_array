@@ -71,9 +71,14 @@ class Decimator
       unsigned pdm_out_words_per_mic;
 
       /**
-       * Per-mic number of words of mic data whose samples are still to be muted by @ref ProcessBlockSingleStage.
+       * Per-mic number of samples still to be muted by @ref ProcessBlockSingleStage once the mic has booted.
        */
       unsigned mute_samples[MIC_COUNT];
+
+      /**
+       * `booting[k]` is set while mic `k` is booting. May be null.
+       */
+      const uint8_t* booting;
     } stage1;
 
   public:
@@ -118,6 +123,7 @@ class Decimator
     * are valid and persist for the lifetime of the decimator.
      *
      * @param decimator_conf Decimator pipeline configuration.
+     * @param pdm_out_words_per_mic Number of PDM words per mic in each block.
      */
     void Init(mic_array_decimator_conf_t &decimator_conf, unsigned pdm_out_words_per_mic);
 
@@ -214,8 +220,10 @@ void mic_array::Decimator<MIC_COUNT>
   this->stage1.pdm_out_words_per_mic = pdm_out_words_per_mic;
 
   memset(this->stage1.pdm_history_ptr, 0x55, sizeof(int32_t) * MIC_COUNT * this->stage1.pdm_history_sz);
+  this->stage1.booting = decimator_conf.booting;
   for(int k = 0; k < MIC_COUNT; k++){
-    this->stage1.mute_samples[k] = this->stage1.pdm_history_sz;
+    // The extra block is the one that ends boot, which is still PDM silence
+    this->stage1.mute_samples[k] = this->stage1.pdm_history_sz + pdm_out_words_per_mic;
   }
 
   if(decimator_conf.num_filter_stages >= 2) {
@@ -331,10 +339,11 @@ void mic_array::Decimator<MIC_COUNT>
       shift_buffer(hist);
     }
     if(__builtin_expect(this->stage1.mute_samples[mic] != 0, false)) {
-      // Each word gives one sample. PDM silence isn't counted, so the count starts with the mic data.
+      // Samples are only counted once the mic has booted
+      const bool booted = !this->stage1.booting || !this->stage1.booting[mic];
       const int words = this->stage1.pdm_out_words_per_mic;
       for(int k = -words; k < 0 && this->stage1.mute_samples[mic]; k++) {
-        if(pdm_block[k] != 0x55555555) this->stage1.mute_samples[mic]--;
+        if(booted) this->stage1.mute_samples[mic]--;
         sample_out[k] = 0;
       }
     }

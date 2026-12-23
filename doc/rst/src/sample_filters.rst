@@ -93,8 +93,12 @@ The DC offset of a microphone would make a step in the output when its audio sta
 output of a channel is zero until then, and the filter starts from the last muted sample.
 
 The default model sets this to the length of the decimation filters. When using the advanced usage
-model, call ``SampleFilter.Init(Decimator.HistorySamples() + 1, PdmRx.BootPending())`` after
+model, call ``SampleFilter.Init(Decimator.HistorySamples() + 1, PdmRx.Booting())`` after
 initialising the decimator. ``Init()`` without arguments mutes no samples.
+
+With a 1-stage filter the DCOE filter isn't used, and the decimator mutes its own output in the same
+way. When using the advanced usage model, set ``mic_array_decimator_conf_t.booting`` to
+``PdmRx.Booting()`` before initialising the decimator.
 
 
 DCOE filter frequency response
