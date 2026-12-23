@@ -80,11 +80,17 @@
  * Increase this if the mics take longer to respond to the clock stopping. If it is too short,
  * there is a click in the output after the restart.
  *
- * The time assumes a 100 MHz reference clock, and is longer if the reference clock is slower.
+ * The time is counted in PDM clock cycles, so it doesn't depend on the reference clock. The master
+ * clock must already be running at `pdm_rx_resources_t.mclk_freq` when the mic array is initialised.
+ * Must be <= 10000.
  * Default: 100
 */
 #ifndef MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US
 # define MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US    (100)
+#else
+# if ((MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US) > 10000)
+#  error MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US must be at most 10000, to fit in the 16-bit port timer.
+# endif
 #endif
 
 #endif // _MIC_ARRAY_CONF_DEFAULT_H_

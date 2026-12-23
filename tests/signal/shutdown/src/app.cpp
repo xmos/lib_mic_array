@@ -13,6 +13,9 @@
 
 #include "app.h"
 #include "mic_array/mic_array_conf_full.h"
+extern "C" {
+#include "sw_pll.h"
+}
 #include <print.h>
 
 DECLARE_JOB(app_controller, (chanend_t, chanend_t));
@@ -439,6 +442,8 @@ void app_controller(chanend_t c_pdm_in, chanend_t c_sync)
 
 void main_tile_1()
 {
+    sw_pll_fixed_clock(MCLK_FREQ); // the PDM clock hold is timed from the master clock
+
     channel_t c_frames_out = chan_alloc();
     channel_t c_sync = chan_alloc();
     streaming_channel_t c_pdm_in = s_chan_alloc();

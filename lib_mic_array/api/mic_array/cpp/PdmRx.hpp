@@ -364,9 +364,14 @@ namespace  mic_array {
       uint32_t boot_prev_good;
 
       /**
-       * @brief Copy a deinterleaved block to the output while any channel is still booting.
+       * @brief Check which channels have finished booting, and update the output block.
+       *
+       * Called for each block while any channel is still booting. Channels that are still
+       * booting output PDM silence, and the others output their data from `block`.
+       *
+       * @param block Deinterleaved PDM block, newest words first.
        */
-      void CopyBootBlock(uint32_t (*block)[CHANNELS_IN]);
+      void CheckBootStatus(uint32_t (*block)[CHANNELS_IN]);
 
     public:
 
@@ -532,6 +537,7 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   this->boot_prev_good = 0;
 
   // Booting channels leave their part of the output block untouched, so it holds PDM silence until they are ready.
+  // PDM silence is alternating bits: 0b01010101 = 0x55.
   for(unsigned k = 0; k < CHANNELS_OUT * this->pdm_out_words_per_channel; k++)
     this->pdm_out_block_ptr[k] = 0x55555555;
 
@@ -610,7 +616,7 @@ uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
 
   uint32_t (*block)[CHANNELS_IN] = (uint32_t (*)[CHANNELS_IN]) full_block;
   if(this->boot_pending) {
-    this->CopyBootBlock(block);
+    this->CheckBootStatus(block);
     return this->pdm_out_block_ptr;
   }
   uint32_t *out_ptr = this->pdm_out_block_ptr;
@@ -628,26 +634,31 @@ uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
 template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
 __attribute__((noinline))
 void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
-    ::CopyBootBlock(uint32_t (*block)[CHANNELS_IN])
+    ::CheckBootStatus(uint32_t (*block)[CHANNELS_IN])
 {
   const unsigned n = this->pdm_out_words_per_channel;
-  uint32_t pending = this->boot_pending; // bit 0 is the current channel
+  uint32_t pending = this->boot_pending; // shifted so that bit 0 is the current channel
   uint32_t *out_ptr = this->pdm_out_block_ptr;
   for(int ch = 0; ch < CHANNELS_OUT; ch++, pending >>= 1) {
     unsigned d = this->channel_map[ch];
     if(pending & 1) {
-      // block[0] holds the newest words. (w + 1) < 2 only for all-0s and all-1s words.
-      if((block[0][d] + 1) >= 2) {
+      // A booting mic sends words of all 0s or all 1s. Adding 1 to these gives 1 or 0, and any
+      // other word gives 2 or more, so (w + 1) >= 2 means that the word is good.
+      if((block[0][d] + 1) >= 2) { // newest word
         const uint32_t mask = 1u << ch;
+        // A booting mic can send a single good word, so the word before must be good as well.
+        // It is in this block, or was the previous block if blocks hold one word.
         if((n > 1) ? ((block[1][d] + 1) >= 2) : ((this->boot_prev_good & mask) != 0)) {
-          this->boot_pending &= ~mask;
+          this->boot_pending &= ~mask; // ready: output data from the next block
         }
         this->boot_prev_good |= mask;
       } else if(n == 1) {
         this->boot_prev_good &= ~(1u << ch);
       }
-      // The output block already holds PDM silence for this channel, set by Init().
+      // This block may hold words from before the mic was ready, so it isn't output. The output
+      // block already holds PDM silence for this channel, set by Init().
     } else {
+      // This channel is ready: copy its data, oldest word first.
       for(unsigned sb = 0; sb < n; sb++) {
         out_ptr[sb] = block[n - 1 - sb][d];
       }

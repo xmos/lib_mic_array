@@ -244,8 +244,12 @@ again to restart the mic array.
   1/16 (:c:macro:`MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV`) the PDM clock is held stopped for 100 µs
   (:c:macro:`MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US`) before it is restarted. If there is a click after
   the restart, the microphones may take longer to respond to the clock stopping, and this time can
-  be increased. Any change to the master clock frequency must be made before the mic array is
-  initialised.
+  be increased.
+
+  The master clock must already be running at its new frequency when the mic array is initialised,
+  because the time that the PDM clock is stopped is counted from it. The PDM clock keeps running
+  after a shutdown, so if the master clock frequency changes but the PDM frequency does not, stop
+  the PDM clock block before changing the master clock.
 
 .. note::
 

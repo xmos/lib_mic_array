@@ -79,7 +79,7 @@ class Stage1Filter(object):
     return S
 
   def _boot_logic(self, pdm_signal: np.ndarray, block_samps: int) -> np.ndarray:
-    # Model StandardPdmRxService::CopyBootBlock (PdmRx.hpp): per channel, each PdmRx
+    # Model StandardPdmRxService::CheckBootStatus (PdmRx.hpp): per channel, each PdmRx
     # block is replaced with silence until a block where the two newest 32-sample words
     # received are neither all-0 nor all-1. That block is replaced too.
     sig_in = pdm_signal
