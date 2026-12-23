@@ -212,19 +212,21 @@ static void test_schan_partially_full(chanend_t c_pdm_in, chanend_t c_sync, fs_c
 /**
  * @brief Run the mic array at one PDM frequency, with the same word repeated on every channel.
  *
+ * @param num_mics      - MIC_ARRAY_CONFIG_MIC_COUNT, or 1 to use the 1-mic override
  * @param pdm_freq      - PDM frequency, in Hz
  * @param words         - PDM word to send in each block
  * @param num_blocks    - number of blocks to send
  * @param block_peak    - peak output magnitude of each block
  * @returns time taken by mic_array_init(), in reference clock ticks
  */
-static unsigned run_restart(chanend_t c_pdm_in, chanend_t c_sync, unsigned pdm_freq, const uint32_t *words,
-                            int num_blocks, uint32_t *block_peak)
+static unsigned run_restart(chanend_t c_pdm_in, chanend_t c_sync, unsigned num_mics, unsigned pdm_freq,
+                            const uint32_t *words, int num_blocks, uint32_t *block_peak)
 {
     const unsigned stg2_df = 6;
     const unsigned samp_freq = pdm_freq/32/stg2_df;
-    const int block_words = MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME*MIC_ARRAY_CONFIG_MIC_COUNT*stg2_df;
+    const int block_words = MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME*num_mics*stg2_df;
     chan_out_word(c_sync, RESTART);
+    chan_out_word(c_sync, num_mics);
     chan_out_word(c_sync, pdm_freq);
     chan_out_word(c_sync, samp_freq);
     chan_out_word(c_sync, num_blocks);
@@ -249,15 +251,18 @@ static unsigned run_restart(chanend_t c_pdm_in, chanend_t c_sync, unsigned pdm_f
  * @brief Test restarts at a different PDM frequency.
  *
  * Checks that every restart waits for the mics to boot again, that the PDM clock is held stopped only
- * for a large frequency change, and that no filter history is carried over such a change.
+ * for a large frequency change, and that no filter history is carried over such a change or a switch
+ * between 1 mic and all mics.
  */
 static void test_pdm_freq_change(chanend_t c_pdm_in, chanend_t c_sync)
 {
     printf("%s\n", __func__);
     const int stuck_blocks = 3, num_blocks = 40;
+    const unsigned all_mics = MIC_ARRAY_CONFIG_MIC_COUNT;
     const uint32_t loud_min = 1 << 24;
     const unsigned hold_ticks = MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US * XS1_TIMER_MHZ;
-    const unsigned freqs[] = {1536000, 3072000, 1536000}; // the tests above ran at PDM_FREQ
+    const unsigned freqs[] = {1536000, 3072000, 768000}; // the tests above ran at PDM_FREQ
+    const unsigned small_change_freq = 722688; // MCLK_FREQ/34, to the nearest multiple of 32*stg2_df
     uint32_t boot[num_blocks], quiet[num_blocks], peak[num_blocks];
     for(int b = 0; b < num_blocks; b++)
     {
@@ -270,17 +275,27 @@ static void test_pdm_freq_change(chanend_t c_pdm_in, chanend_t c_sync)
     // Stuck words, and the block that ends boot, are silent after each change
     for(unsigned k = 0; k < sizeof(freqs)/sizeof(freqs[0]); k++)
     {
-        assert(run_restart(c_pdm_in, c_sync, freqs[k], boot, num_blocks, peak) >= hold_ticks);
+        assert(run_restart(c_pdm_in, c_sync, all_mics, freqs[k], boot, num_blocks, peak) >= hold_ticks);
         for(int b = 0; b <= stuck_blocks; b++) assert(peak[b] == 0);
         assert(peak[num_blocks-1] > loud_min);
     }
 
     // The clock isn't held for a small change, or when the frequency is unchanged
-    assert(run_restart(c_pdm_in, c_sync, 1584000, boot, num_blocks, peak) < hold_ticks);
-    assert(run_restart(c_pdm_in, c_sync, 1584000, boot, num_blocks, peak) < hold_ticks);
+    assert(run_restart(c_pdm_in, c_sync, all_mics, small_change_freq, boot, num_blocks, peak) < hold_ticks);
+    assert(run_restart(c_pdm_in, c_sync, all_mics, small_change_freq, boot, num_blocks, peak) < hold_ticks);
 
     // The loud signal above must not leak into the output after a large change
-    assert(run_restart(c_pdm_in, c_sync, 3072000, quiet, num_blocks, peak) >= hold_ticks);
+    assert(run_restart(c_pdm_in, c_sync, all_mics, 3072000, quiet, num_blocks, peak) >= hold_ticks);
+    for(int b = 0; b < num_blocks; b++) assert(peak[b] == 0);
+
+    // The frequency changes while only 1 mic is used. When all mics are used again at the new frequency,
+    // the other mic must not output the loud signal from before the change
+    run_restart(c_pdm_in, c_sync, all_mics, 3072000, boot, num_blocks, peak);
+    assert(peak[num_blocks-1] > loud_min);
+    assert(run_restart(c_pdm_in, c_sync, 1, 768000, boot, num_blocks, peak) >= hold_ticks);
+    for(int b = 0; b <= stuck_blocks; b++) assert(peak[b] == 0);
+    assert(peak[num_blocks-1] > loud_min);
+    assert(run_restart(c_pdm_in, c_sync, all_mics, 768000, quiet, num_blocks, peak) < hold_ticks);
     for(int b = 0; b < num_blocks; b++) assert(peak[b] == 0);
 
     printf("%s PASS\n", __func__);
@@ -295,8 +310,10 @@ static void test_pdm_freq_change(chanend_t c_pdm_in, chanend_t c_sync)
 void app_mic(chanend_t c_pdm_in, chanend_t c_frames_out)
 {
     while(1) {
+        unsigned num_mics = chan_in_word(c_frames_out);
         int fs = chan_in_word(c_frames_out);
         pdm_res.pdm_freq = chan_in_word(c_frames_out);
+        if(num_mics != MIC_ARRAY_CONFIG_MIC_COUNT) mic_array_enable_1mic_override();
         unsigned init_start = get_reference_time();
         mic_array_init(&pdm_res, NULL, fs);
         chan_out_word(c_frames_out, get_reference_time() - init_start);
@@ -343,24 +360,27 @@ void app_mic_interface(chanend_t c_sync, chanend_t c_frames_out)
         if(cmd == START)
         {
             int fs = chan_in_word(c_sync);
+            chan_out_word(c_frames_out, MIC_ARRAY_CONFIG_MIC_COUNT);
             chan_out_word(c_frames_out, fs);
             chan_out_word(c_frames_out, PDM_FREQ);
             (void)chan_in_word(c_frames_out); // time taken by mic_array_init()
         }
         if(cmd == RESTART)
         {
+            unsigned num_mics = chan_in_word(c_sync);
             unsigned pdm_freq = chan_in_word(c_sync);
             int fs = chan_in_word(c_sync);
             int num_blocks = chan_in_word(c_sync);
+            chan_out_word(c_frames_out, num_mics);
             chan_out_word(c_frames_out, fs);
             chan_out_word(c_frames_out, pdm_freq);
             chan_out_word(c_sync, chan_in_word(c_frames_out));
             for(int b = 0; b < num_blocks; b++)
             {
-                const int len = MIC_ARRAY_CONFIG_MIC_COUNT * MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME;
-                int32_t audio_frame[len];
+                const int len = num_mics * MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME;
+                int32_t audio_frame[MIC_ARRAY_CONFIG_MIC_COUNT * MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME];
                 uint32_t peak = 0;
-                ma_frame_rx(audio_frame, c_frames_out, MIC_ARRAY_CONFIG_MIC_COUNT, MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME);
+                ma_frame_rx(audio_frame, c_frames_out, num_mics, MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME);
                 for(int i = 0; i < len; i++)
                 {
                     uint32_t mag = (audio_frame[i] < 0) ? -(uint32_t)audio_frame[i] : audio_frame[i];

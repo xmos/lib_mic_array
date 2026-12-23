@@ -14,6 +14,7 @@
 static TMicArray *s_mics = nullptr;
 static TMicArray1MicOverride *s_mics_1mic_override = nullptr;
 static bool s_1mic_override_active = false;
+static bool s_last_1mic_override = false; // s_1mic_override_active at the previous init
 // NOTE: s_mics must persist (remain non-null with its backing storage valid)
 // until mic_array_start() completes. mic_array_start() performs shutdown and
 // then sets s_mics back to nullptr.
@@ -46,10 +47,13 @@ template <typename TMics>
 static inline void init_from_conf(TMics*& mics_ptr, pdm_rx_resources_t* pdm_res, mic_array_conf_t* conf)
 {
   mics_ptr->Decimator.Init(conf->decimator_conf, conf->pdmrx_conf.pdm_out_words_per_channel);
-  if (pdm_freq_changed(pdm_res)) {
+  // The mics not used in 1-mic mode keep the history from when they were last used, so also clear it
+  // when switching between modes.
+  if (pdm_freq_changed(pdm_res) || (s_last_1mic_override != s_1mic_override_active)) {
     mics_ptr->Decimator.ClearHistory();
     mics_ptr->SampleFilter.Init();
   }
+  s_last_1mic_override = s_1mic_override_active;
   mics_ptr->PdmRx.Init(pdm_res->p_pdm_mics, conf->pdmrx_conf);
   if (conf->pdmrx_conf.channel_map) {
     mics_ptr->PdmRx.MapChannels(conf->pdmrx_conf.channel_map);

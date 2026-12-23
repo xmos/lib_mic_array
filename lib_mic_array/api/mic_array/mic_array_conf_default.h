@@ -82,14 +82,14 @@
  *
  * The time is counted in PDM clock cycles, so it doesn't depend on the reference clock. The master
  * clock must already be running at `pdm_rx_resources_t.mclk_freq` when the mic array is initialised.
- * Must be <= 10000.
+ * Must be <= 5000.
  * Default: 100
 */
 #ifndef MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US
 # define MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US    (100)
 #else
-# if ((MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US) > 10000)
-#  error MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US must be at most 10000, to fit in the 16-bit port timer.
+# if ((MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US) > 5000)
+#  error MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US must be at most 5000, to fit in the 16-bit port timer.
 # endif
 #endif
 
