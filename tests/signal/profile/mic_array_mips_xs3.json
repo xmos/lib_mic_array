@@ -1,14 +1,14 @@
 {
-  "1mic_isr_16000fs": 13.6016,
-  "1mic_isr_32000fs": 16.7216,
-  "1mic_isr_48000fs": 20.8256,
-  "1mic_thread_16000fs": 12.3055,
-  "1mic_thread_32000fs": 15.2816,
-  "1mic_thread_48000fs": 19.2415,
-  "2mic_isr_16000fs": 28.0298,
-  "2mic_isr_32000fs": 33.2702,
-  "2mic_isr_48000fs": 40.5895,
-  "2mic_thread_16000fs": 25.2456,
-  "2mic_thread_32000fs": 30.3975,
-  "2mic_thread_48000fs": 37.5178
+  "1mic_isr_16000fs": 13.6658,
+  "1mic_isr_32000fs": 16.7535,
+  "1mic_isr_48000fs": 20.8255,
+  "1mic_thread_16000fs": 12.1617,
+  "1mic_thread_32000fs": 15.1855,
+  "1mic_thread_48000fs": 19.1938,
+  "2mic_isr_16000fs": 27.9337,
+  "2mic_isr_32000fs": 33.1495,
+  "2mic_isr_48000fs": 40.3015,
+  "2mic_thread_16000fs": 25.3737,
+  "2mic_thread_32000fs": 30.4615,
+  "2mic_thread_48000fs": 37.5175
 }
