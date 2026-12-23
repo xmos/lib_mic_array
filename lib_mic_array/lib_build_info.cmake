@@ -16,6 +16,11 @@ if(XMOS_IS_RV)
     list(APPEND LIB_COMPILER_FLAGS -D__VX4B__)
 endif()
 
+if(APP_BUILD_ARCH STREQUAL "vx4b")
+    # The MIPS used depend on how functions are aligned, so align them the same way in every build
+    list(APPEND LIB_COMPILER_FLAGS -falign-functions=32)
+endif()
+
 set(LIB_OPTIONAL_HEADERS    mic_array_conf.h)
 
 XMOS_REGISTER_MODULE()

@@ -2,6 +2,7 @@
 // This Software is subject to the terms of the XMOS Public Licence: Version 1.
 
 #include "mic_array.h"
+#include "mic_array_task_internal.hpp"
 
 #include <platform.h>
 #include <xs1.h>
@@ -58,9 +59,24 @@ void mic_array_inpw8(const port_t p_pdm_mics)
   #endif 
 }
 
+static unsigned last_pdm_freq = 0; // PDM frequency last started, 0 before the first start
+
+unsigned pdm_ignore_words(const pdm_rx_resources_t* pdm_res)
+{
+  const unsigned diff = (pdm_res->pdm_freq > last_pdm_freq) ? (pdm_res->pdm_freq - last_pdm_freq)
+                                                            : (last_pdm_freq - pdm_res->pdm_freq);
+  if((last_pdm_freq == 0) || (diff <= last_pdm_freq / MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV)) {
+    return 0;
+  }
+  // Rounded up, first to a whole number of kHz and then to a whole number of 32-bit words
+  return (((pdm_res->pdm_freq + 999) / 1000) * MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US + 31999) / 32000;
+}
+
 void mic_array_pdm_clock_start(
     pdm_rx_resources_t* pdm_res)
 {
+  last_pdm_freq = pdm_res->pdm_freq;
+
   if( pdm_res->clock_b != 0 ) {
 
     port_clear_buffer(pdm_res->p_pdm_mics);

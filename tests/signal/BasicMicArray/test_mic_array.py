@@ -39,6 +39,31 @@ from mic_array_shared import MicArraySharedBase
 
 MAX_DIFF_TH = 12
 
+def add_boot_prefix(signal: np.ndarray, block_samps: int):
+  """Overwrite the start of a PDM signal with stuck words to exercise PdmRx boot handling.
+
+  Per channel: stuck words cross the first block boundary, then a good word followed by
+  an idle word (alternating bits), then stuck words up to an idle word and a single good
+  word at the end of a block, so only a later block has two good newest words. Channels
+  alternate stuck levels and each channel's stuck run ends one word later than the
+  previous one.
+  """
+  W = 32 # samples per PDM word
+  block_words = block_samps // W
+  first_good = block_words + 1 # word index; stuck words cross the first block boundary
+  boundary = -(-(first_good + 3) // block_words) * block_words # next block boundary after good, idle, stuck
+  good = np.tile([1, 1, -1, -1], W // 4)
+  idle = np.tile([1, -1], W // 2) # opposite phase to the PDM silence output during boot
+  samps = signal.shape[1] # the prefix is clipped if the signal is shorter
+  for ch in range(signal.shape[0]):
+    release = (boundary - 1 + ch) * W
+    prefix = np.full(release + W, 1 if ch % 2 == 0 else -1)         # stuck
+    prefix[first_good*W:(first_good + 1)*W] = good                  # good
+    prefix[(first_good + 1)*W:(first_good + 2)*W] = idle            # idle
+    prefix[release - W:release] = idle                              # idle
+    prefix[release:] = good                                        # good, then random data
+    signal[ch, :len(prefix)] = prefix[:samps]
+
 with open(Path(__file__).parent / "test_params.json") as f:
     params = json.load(f)
 
@@ -123,10 +148,12 @@ class Test_BasicMicArray(MicArraySharedBase):
 
     # Generate random PDM signal
     sig = PdmSignal.random(chans, samp_total)
+    block_samps = samp_per_frame // frame_size # PdmRx block size, per channel
+    add_boot_prefix(sig.signal, block_samps)
 
     # Compute the expected output
     # Note: This assumes DCOE is disabled (which it should be in this app)
-    expected = filter.Filter(sig.signal)
+    expected = filter.Filter(sig.signal, boot_block_samps=block_samps)
 
     if self.print_output: print(f"Expected output: {expected}")
 
@@ -172,13 +199,14 @@ class Test_BasicMicArray(MicArraySharedBase):
     assert result_diff <= MAX_DIFF_TH, f"result_diff = {result_diff} exceeds MAX_DIFF_TH = {MAX_DIFF_TH}"
 
 
-  @pytest.mark.parametrize("chans", [1, 2], ids=["1mic_override", "2mic"])
-  def test_BasicMicArrayOneStageFilter(self, request, chans):
+  @pytest.mark.parametrize("chans, output_frame_size", [(1, 2), (2, 2), (2, 1)], ids=["1mic_override", "2mic", "2mic_1smp"])
+  def test_BasicMicArrayOneStageFilter(self, request, chans, output_frame_size):
     """Verify sample-level correctness of the 1-stage filter path using small_768k_to_12k_filter_int.pkl.
 
-    Tests two configurations of the stage-1-only decimator:
+    Tests three configurations of the stage-1-only decimator:
     - chans=1: 1-mic override enabled (MIC_ARRAY_CONFIG_MIC_COUNT set > 1 in the build, overridden at runtime to 1).
     - chans=2: no override, 2-mic normal operation.
+    - chans=2, output_frame_size=1: one PDM word per channel in each PdmRx block.
 
     Generates random PDM input, computes the expected output via the Python stage-1 filter,
     then compares against the xcore device output sample-by-sample within a fixed tolerance.
@@ -194,15 +222,15 @@ class Test_BasicMicArray(MicArraySharedBase):
     decimator_stgs = 1
     # --- num decimator stages dependent behaviour ---
     stg1_only = (decimator_stgs == 1)
-    output_frame_size = 2 if stg1_only else 1
     samp_total = samp_per_frame * frames * output_frame_size
     device_output_delay_samps = 0 if stg1_only else 1
     sample_override = frames * output_frame_size if stg1_only else None
     # -------------------------------------------------
 
     sig = PdmSignal.random(chans, samp_total)
+    add_boot_prefix(sig.signal, samp_per_frame * output_frame_size)
 
-    expected = filter.Filter(sig.signal, stg1_only=stg1_only)
+    expected = filter.Filter(sig.signal, stg1_only=stg1_only, boot_block_samps=samp_per_frame * output_frame_size)
 
     if self.print_output:
       print(f"Expected output: {expected}")
@@ -211,7 +239,7 @@ class Test_BasicMicArray(MicArraySharedBase):
     if chans == 1:
       cfg = f"{decimator_stgs}stg_filter_1mic_override"
     elif chans == 2:
-      cfg = f"{decimator_stgs}stg_filter"
+      cfg = f"{decimator_stgs}stg_filter" + ("_1smp" if output_frame_size == 1 else "")
 
     xe_path = device_executable(request, cfg)
 

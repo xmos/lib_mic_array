@@ -93,6 +93,25 @@ void init_mics_custom_filter(pdm_rx_resources_t* pdm_res, mic_array_conf_t* mic_
 MA_C_API
 void init_mics_default_filter(pdm_rx_resources_t* pdm_res, const unsigned* channel_map, unsigned stg2_dec_factor);
 
+/**
+ * @brief Get the number of PDM words per channel to ignore when starting at `pdm_res->pdm_freq`.
+ *
+ * When the PDM frequency changes, a mic first keeps sending good data (up to about 0.4 ms has been
+ * measured), and only then goes quiet while it reboots. Boot detection would accept this data and
+ * mark the channel as ready, and the stuck words sent during the reboot would then be output as a
+ * click. Ignoring the first MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US of data avoids this.
+ *
+ * The frequency is compared with the one last passed to mic_array_pdm_clock_start(), so this must be
+ * called before that function is called for the new frequency.
+ *
+ * @param pdm_res  Resources with the PDM frequency that is about to be started.
+ * @returns MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US in 32-bit words, rounded up. 0 on the first start, when
+ *          the mics have no data to send yet, and if the frequency differs from the last one by no
+ *          more than 1/MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV, when the mics keep running.
+ */
+MA_C_API
+unsigned pdm_ignore_words(const pdm_rx_resources_t* pdm_res);
+
 MA_C_API
 void set_output_channel(chanend_t c_frames_out);
 

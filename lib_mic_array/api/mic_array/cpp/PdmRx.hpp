@@ -348,7 +348,75 @@ namespace  mic_array {
 
       volatile bool isr_used = false;
 
+      /**
+       * @brief Set while any output channel is still booting.
+       */
+      bool any_booting;
+
+      /**
+       * @brief `booting[k]` is set while output channel `k` is still booting.
+       *
+       * During boot a microphone's data may read all 0s, all 1s or alternating bits. A
+       * booting channel outputs PDM silence for the whole block, and becomes ready once
+       * the two newest words received are none of these.
+       */
+      uint8_t booting[CHANNELS_OUT];
+
+      /**
+       * @brief `prev_good[k]` is set if the previous word of booting channel `k` was mic data.
+       * Only used when blocks hold one word per channel.
+       */
+      bool prev_good[CHANNELS_OUT];
+
+      /**
+       * @brief Number of words per channel still to be ignored, see `IgnoreWords()`.
+       */
+      unsigned ignore_words;
+
+      /**
+       * @brief Number of words per channel still to wait for booting channels, see `BOOT_TIMEOUT_WORDS`.
+       */
+      unsigned boot_words_left;
+
+      /**
+       * @brief Check whether a PDM word is mic data, and not one sent by a booting mic.
+       *
+       * These words are not mic data:
+       * - 0x00000000 and 0xFFFFFFFF: the data line is stuck while the mic boots.
+       * - 0x55555555 and 0xAAAAAAAA: alternating bits, which are PDM silence. Some mics (such as the
+       *   Infineon IM69D130) send these for several ms before their audio starts. The two words
+       *   are the same pattern starting with a 1 or a 0, and a mic can send either. If they were
+       *   output, there would be a click each time the mic's pattern is in the opposite phase to
+       *   the 0x55555555 that is output during boot, as two equal bits meet where they join.
+       *
+       * Real audio can also contain one of these words by chance. This only matters while a channel is
+       * booting, when it can delay the channel becoming ready by a block.
+       */
+      static inline bool IsMicData(uint32_t word) {
+        // Adding 1 to a word of all 0s or all 1s gives 1 or 0, and any other word gives 2 or more
+        return ((word + 1) >= 2) && (word != 0x55555555) && (word != 0xAAAAAAAA);
+      }
+
+      /**
+       * @brief Check which channels have finished booting, and update the output block.
+       *
+       * Called for each block while any channel is still booting. Channels that are still
+       * booting output PDM silence, and the others output their data from `block`.
+       *
+       * @param block Deinterleaved PDM block, newest words first.
+       */
+      void CheckBootStatus(uint32_t (*block)[CHANNELS_IN]);
+
     public:
+
+      /**
+       * @brief Number of words per channel to wait for the mics to boot.
+       *
+       * This is 100 ms at a PDM frequency of 3.072 MHz, and 400 ms at 768 kHz. After this, channels
+       * that are still booting output the data they receive. Checking for boot takes extra time
+       * on every block, so a channel with no working mic must not keep it running.
+       */
+      static constexpr unsigned BOOT_TIMEOUT_WORDS = 9600;
 
       /**
        * @brief Initialize the PDM RX service.
@@ -367,6 +435,24 @@ namespace  mic_array {
        * @param pdm_rx_config  PDM RX configuration
        */
       void Init(port_t p_pdm_mics, pdm_rx_conf_t &pdm_rx_config);
+
+      /**
+       * @brief Output PDM silence in place of the first `words` words received per channel.
+       *
+       * The number of words is rounded up to a whole number of blocks. The channels can
+       * only become ready after this. Must be called after `Init()`, which sets it to 0.
+       *
+       * @param words   Number of 32-bit words per channel to ignore.
+       */
+      void IgnoreWords(unsigned words);
+
+      /**
+       * @brief Get an array of `CHANNELS_OUT` flags, set while each output channel is booting.
+       *
+       * The flags are updated by `GetPdmBlock()`. A channel's flag is cleared in the last block of PDM
+       * silence, and its mic data is output from the next block.
+       */
+      const uint8_t* Booting() const { return this->booting; }
 
       /**
        * @brief Set the input-output mapping for all output channels.
@@ -507,12 +593,32 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   this->blocks[0] = pdm_rx_config.pdm_in_double_buf;
   this->blocks[1] = pdm_rx_config.pdm_in_double_buf + this->num_phases;
 
+  this->any_booting = true;
+  for(int k = 0; k < CHANNELS_OUT; k++) {
+    this->booting[k] = true;
+    this->prev_good[k] = false;
+  }
+  this->ignore_words = 0;
+  this->boot_words_left = BOOT_TIMEOUT_WORDS;
+
+  // Booting channels leave their part of the output block untouched, so it holds PDM silence until they are ready.
+  // PDM silence is alternating bits: 0b01010101 = 0x55.
+  for(unsigned k = 0; k < CHANNELS_OUT * this->pdm_out_words_per_channel; k++)
+    this->pdm_out_block_ptr[k] = 0x55555555;
+
   for(int k = 0; k < CHANNELS_OUT; k++)
     this->channel_map[k] = k;
 
   this->c_pdm_blocks = s_chan_alloc();
 
   this->SetPort(p_pdm_mics);
+}
+
+template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
+void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
+    ::IgnoreWords(unsigned words)
+{
+  this->ignore_words = words;
 }
 
 template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
@@ -576,18 +682,64 @@ uint32_t* mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   }
 
   uint32_t* full_block = (uint32_t*) s_chan_in_word(this->c_pdm_blocks.end_b);
-  mic_array::deinterleave_pdm_samples<CHANNELS_IN>(full_block, this->pdm_out_words_per_channel);
+  // Held in a local so that it isn't reloaded after every write to the output block.
+  const unsigned n = this->pdm_out_words_per_channel;
+  mic_array::deinterleave_pdm_samples<CHANNELS_IN>(full_block, n);
 
   uint32_t (*block)[CHANNELS_IN] = (uint32_t (*)[CHANNELS_IN]) full_block;
-  uint32_t *out_ptr;
+  if(this->any_booting) {
+    this->CheckBootStatus(block);
+    return this->pdm_out_block_ptr;
+  }
+  uint32_t *out_ptr = this->pdm_out_block_ptr;
   for(int ch = 0; ch < CHANNELS_OUT; ch++) {
-    out_ptr = this->pdm_out_block_ptr + (ch * this->pdm_out_words_per_channel);
-    for(unsigned sb = 0; sb < this->pdm_out_words_per_channel; sb++) {
-      unsigned d = this->channel_map[ch];
-      out_ptr[sb] = block[this->pdm_out_words_per_channel - 1 - sb][d];
+    unsigned d = this->channel_map[ch];
+    for(unsigned sb = 0; sb < n; sb++) {
+      out_ptr[sb] = block[n - 1 - sb][d];
     }
+    out_ptr += n;
   }
   return this->pdm_out_block_ptr;
+}
+
+// Kept out of line so that GetPdmBlock() doesn't save registers for the boot path on every block.
+template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>
+__attribute__((noinline))
+void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
+    ::CheckBootStatus(uint32_t (*block)[CHANNELS_IN])
+{
+  const unsigned n = this->pdm_out_words_per_channel;
+  if(this->ignore_words) {
+    this->ignore_words -= (this->ignore_words > n) ? n : this->ignore_words;
+    return;
+  }
+  this->boot_words_left -= (this->boot_words_left > n) ? n : this->boot_words_left;
+  const bool timed_out = (this->boot_words_left == 0);
+  uint32_t *out_ptr = this->pdm_out_block_ptr;
+  this->any_booting = false;
+  for(int ch = 0; ch < CHANNELS_OUT; ch++) {
+    unsigned d = this->channel_map[ch];
+    if(this->booting[ch]) {
+      // A booting mic can send a single good word, so the word before the newest must be good as well.
+      // It is in this block, or was the previous block if blocks hold one word.
+      const bool newest_good = IsMicData(block[0][d]);
+      const bool prev_good = (n > 1) ? IsMicData(block[1][d]) : this->prev_good[ch];
+      this->prev_good[ch] = newest_good;
+      if((newest_good && prev_good) || timed_out) {
+        this->booting[ch] = false; // ready: output data from the next block
+      } else {
+        this->any_booting = true;
+      }
+      // This block may hold words from before the mic was ready, so it isn't output. The output
+      // block already holds PDM silence for this channel, set by Init().
+    } else {
+      // This channel is ready: copy its data, oldest word first.
+      for(unsigned sb = 0; sb < n; sb++) {
+        out_ptr[sb] = block[n - 1 - sb][d];
+      }
+    }
+    out_ptr += n;
+  }
 }
 
 template <unsigned CHANNELS_IN, unsigned CHANNELS_OUT>

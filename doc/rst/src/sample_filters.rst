@@ -85,6 +85,28 @@ and previous output sample values respectively.
     y[t] = R * y[t-1] + x[t] - x[t-1]
 
 
+DCOE filter start-up
+--------------------
+
+The DC offset of a microphone would make a step in the output when its audio starts. To avoid this,
+``Init()`` takes the number of samples to mute on each channel once its microphone has booted. The
+output of a channel is zero until then, and the filter starts from the last muted sample.
+
+The default model sets this to the length of the decimation filters. When using the advanced usage
+model, call ``SampleFilter.Init(Decimator.HistorySamples() + 1, PdmRx.Booting())`` after
+initialising the decimator. ``Init()`` without arguments mutes no samples.
+
+With a 1-stage filter the DCOE filter isn't used, and the decimator mutes its own output in the same
+way. When using the advanced usage model, set ``mic_array_decimator_conf_t.booting`` to
+``PdmRx.Booting()`` before initialising the decimator.
+
+When restarting at a different PDM frequency, the default model also ignores the first PDM data, as
+the microphones keep sending data for a short time before they reboot. When using the advanced usage
+model, call ``PdmRx.IgnoreWords()`` after ``PdmRx.Init()`` and before starting the PDM clock, if the
+frequency has changed by more than 1/16. The number of 32-bit words for 1 ms is the new PDM frequency
+divided by 32000, which is 96 at 3.072 MHz.
+
+
 DCOE filter frequency response
 ------------------------------
 
