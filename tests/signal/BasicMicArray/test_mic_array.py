@@ -52,12 +52,14 @@ def add_boot_prefix(signal: np.ndarray, block_samps: int):
   first_good = block_words + 1 # word index; stuck words cross the first block boundary
   boundary = -(-(first_good + 3) // block_words) * block_words # next block boundary after good, bad, stuck
   good = np.tile([1, -1], W // 2)
+  samps = signal.shape[1] # the prefix is clipped if the signal is shorter
   for ch in range(signal.shape[0]):
     release = (boundary - 1 + ch) * W
-    signal[ch, :release] = 1 if ch % 2 == 0 else -1                 # stuck
-    signal[ch, first_good*W:(first_good + 1)*W] = good              # good
-    signal[ch, (first_good + 1)*W:(first_good + 2)*W] = -1          # bad
-    signal[ch, release:release + W] = good                          # good, then random data
+    prefix = np.full(release + W, 1 if ch % 2 == 0 else -1)         # stuck
+    prefix[first_good*W:(first_good + 1)*W] = good                  # good
+    prefix[(first_good + 1)*W:(first_good + 2)*W] = -1              # bad
+    prefix[release:] = good                                         # good, then random data
+    signal[ch, :len(prefix)] = prefix[:samps]
 
 with open(Path(__file__).parent / "test_params.json") as f:
     params = json.load(f)
