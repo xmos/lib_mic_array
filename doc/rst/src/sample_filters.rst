@@ -89,12 +89,12 @@ DCOE filter start-up
 --------------------
 
 The DC offset of a microphone would make a step in the output when its audio starts. To avoid this,
-``Init()`` takes the number of non-zero samples to mute on each channel. The output of a channel is
-zero until it has received this many samples, and the filter then starts from the last of them.
+``Init()`` takes the number of samples to mute on each channel once its microphone has booted. The
+output of a channel is zero until then, and the filter starts from the last muted sample.
 
 The default model sets this to the length of the decimation filters. When using the advanced usage
-model, call ``SampleFilter.Init(Decimator.HistorySamples())`` after initialising the decimator.
-``Init()`` without an argument mutes no samples.
+model, call ``SampleFilter.Init(Decimator.HistorySamples() + 1, PdmRx.BootPending())`` after
+initialising the decimator. ``Init()`` without arguments mutes no samples.
 
 
 DCOE filter frequency response

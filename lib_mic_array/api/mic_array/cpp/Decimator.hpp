@@ -71,7 +71,7 @@ class Decimator
       unsigned pdm_out_words_per_mic;
 
       /**
-       * Per-mic number of non-zero samples still to be muted by @ref ProcessBlockSingleStage.
+       * Per-mic number of words of mic data whose samples are still to be muted by @ref ProcessBlockSingleStage.
        */
       unsigned mute_samples[MIC_COUNT];
     } stage1;
@@ -331,11 +331,11 @@ void mic_array::Decimator<MIC_COUNT>
       shift_buffer(hist);
     }
     if(__builtin_expect(this->stage1.mute_samples[mic] != 0, false)) {
-      // PDM silence gives samples of exactly 0, so the count starts with the first mic data
-      int32_t* sample = sample_out - this->stage1.pdm_out_words_per_mic;
-      for(; sample < sample_out && this->stage1.mute_samples[mic]; sample++) {
-        if(*sample) this->stage1.mute_samples[mic]--;
-        *sample = 0;
+      // Each word gives one sample. PDM silence isn't counted, so the count starts with the mic data.
+      const int words = this->stage1.pdm_out_words_per_mic;
+      for(int k = -words; k < 0 && this->stage1.mute_samples[mic]; k++) {
+        if(pdm_block[k] != 0x55555555) this->stage1.mute_samples[mic]--;
+        sample_out[k] = 0;
       }
     }
   }

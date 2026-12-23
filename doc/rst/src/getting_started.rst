@@ -256,6 +256,9 @@ again to restart the mic array.
   add about 3 ms to the boot time of the microphones. With a 2- or 3-stage filter this requires DC
   elimination to be enabled. See :ref:`dcoe`.
 
+  Microphones must boot within 9600 words of PDM data, which is 100 ms at 3.072 MHz and 400 ms at
+  768 kHz. After this, their data is output whether they have booted or not.
+
 .. note::
 
   The same shutdown-restart cycle is used to switch between single-mic and

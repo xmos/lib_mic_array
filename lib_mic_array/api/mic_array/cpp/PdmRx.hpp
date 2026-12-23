@@ -369,7 +369,23 @@ namespace  mic_array {
       unsigned ignore_words;
 
       /**
+       * @brief Number of words per channel still to wait for booting channels, see `BOOT_TIMEOUT_WORDS`.
+       */
+      unsigned boot_words_left;
+
+      /**
        * @brief Check whether a PDM word is mic data, and not one sent by a booting mic.
+       *
+       * These words are not mic data:
+       * - 0x00000000 and 0xFFFFFFFF: the data line is stuck while the mic boots.
+       * - 0x55555555 and 0xAAAAAAAA: alternating bits, which are PDM silence. Some mics (such as the
+       *   Infineon IM69D130) send these for several ms before their audio starts. The two words
+       *   are the same pattern starting with a 1 or a 0, and a mic can send either. If they were
+       *   output, there would be a click each time the mic's pattern is in the opposite phase to
+       *   the 0x55555555 that is output during boot, as two equal bits meet where they join.
+       *
+       * Real audio can also contain one of these words by chance. This only matters while a channel is
+       * booting, when it can delay the channel becoming ready by a block.
        */
       static inline bool IsMicData(uint32_t word) {
         // Adding 1 to a word of all 0s or all 1s gives 1 or 0, and any other word gives 2 or more
@@ -387,6 +403,15 @@ namespace  mic_array {
       void CheckBootStatus(uint32_t (*block)[CHANNELS_IN]);
 
     public:
+
+      /**
+       * @brief Number of words per channel to wait for the mics to boot.
+       *
+       * This is 100 ms at a PDM frequency of 3.072 MHz, and 400 ms at 768 kHz. After this, channels
+       * that are still booting output the data they receive. Checking for boot takes extra time
+       * on every block, so a channel with no working mic must not keep it running.
+       */
+      static constexpr unsigned BOOT_TIMEOUT_WORDS = 9600;
 
       /**
        * @brief Initialize the PDM RX service.
@@ -415,6 +440,14 @@ namespace  mic_array {
        * @param words   Number of 32-bit words per channel to ignore.
        */
       void IgnoreWords(unsigned words);
+
+      /**
+       * @brief Get a pointer to the word that has bit `k` set while output channel `k` is booting.
+       *
+       * The word is updated by `GetPdmBlock()`. A channel's bit is cleared in the last block of PDM
+       * silence, and its mic data is output from the next block.
+       */
+      const uint32_t* BootPending() const { return &this->boot_pending; }
 
       /**
        * @brief Set the input-output mapping for all output channels.
@@ -559,6 +592,7 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
   this->boot_pending = (CHANNELS_OUT == 32) ? 0xFFFFFFFF : ((1u << CHANNELS_OUT) - 1);
   this->boot_prev_good = 0;
   this->ignore_words = 0;
+  this->boot_words_left = BOOT_TIMEOUT_WORDS;
 
   // Booting channels leave their part of the output block untouched, so it holds PDM silence until they are ready.
   // PDM silence is alternating bits: 0b01010101 = 0x55.
@@ -697,6 +731,12 @@ void mic_array::StandardPdmRxService<CHANNELS_IN, CHANNELS_OUT>
       }
     }
     out_ptr += n;
+  }
+
+  if(this->boot_words_left > n) {
+    this->boot_words_left -= n;
+  } else {
+    this->boot_pending = 0; // timed out: treat the remaining channels as ready
   }
 }
 

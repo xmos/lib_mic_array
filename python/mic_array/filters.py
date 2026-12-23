@@ -248,10 +248,12 @@ class TwoStageFilter(object):
     s1_output = self.s1.FilterInt16(pdm_signal, boot_block_samps=boot_block_samps)
     if stg1_only:
       if boot_block_samps:
-        # Model Decimator::ProcessBlockSingleStage (Decimator.hpp): mute the non-zero samples
-        # output before the filter history holds only mic data
-        for ch in s1_output:
-          ch[np.flatnonzero(ch)[:self.s1.TapCount // 32]] = 0
+        # Model Decimator::ProcessBlockSingleStage (Decimator.hpp): mute each channel until its
+        # filter history holds only mic data. Each word gives one sample, and words of PDM
+        # silence (0x55555555) aren't counted.
+        words = self.s1._boot_logic(pdm_signal, boot_block_samps).reshape(len(s1_output), -1, 32)
+        is_mic_data = np.any(words != np.tile([-1, 1], 16), axis=2)
+        s1_output[np.cumsum(is_mic_data, axis=1) <= self.s1.TapCount // 32] = 0
       return s1_output
     else:
       return self.s2.FilterInt32(s1_output)

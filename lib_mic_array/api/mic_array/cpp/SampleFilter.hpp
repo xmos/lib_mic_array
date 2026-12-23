@@ -39,7 +39,7 @@ namespace  mic_array {
       /**
        * @brief Do nothing.
        */
-      void Init(unsigned settle_samples = 0) {};
+      void Init(unsigned settle_samples = 0, const uint32_t* booting = nullptr) {};
 
       /**
        * @brief Do nothing.
@@ -74,9 +74,14 @@ namespace  mic_array {
       dcoe_chan_state_t state[MIC_COUNT];
 
       /**
-       * @brief Number of non-zero samples still to be muted on each channel.
+       * @brief Number of samples still to be muted on each channel once its mic has booted.
        */
       unsigned settle[MIC_COUNT];
+
+      /**
+       * @brief Bit `k` of this word is set while the mic of channel `k` is booting. May be null.
+       */
+      const uint32_t* booting;
 
       /**
        * @brief Set while any channel is still being muted.
@@ -84,7 +89,22 @@ namespace  mic_array {
       bool settling;
 
       /**
-       * @brief Filter samples while any channel is still being muted.
+       * @brief Used by `Filter()` in place of `dcoe_filter()` while any channel is still muted.
+       *
+       * The channels start at different times, as each mic boots in its own time. For each channel:
+       * - While its mic is booting, the output is zero and `settle[k]` isn't counted down.
+       * - Once its mic has booted, the output stays at zero for the next `settle[k]` samples. The
+       *   decimation filters still hold PDM silence during these, so their output is a step
+       *   from zero to the mic's DC offset, and not audio.
+       * - After that, the channel is filtered as normal.
+       *
+       * On every muted sample the filter state is set as if the output was zero and the input had
+       * always been at this sample's value. The first sample output is then only the change
+       * from the last muted sample, so the DC offset isn't heard.
+       *
+       * `settling` is cleared once no channel is muted, and this function isn't called again.
+       *
+       * @param sample Samples to be filtered. Updated in-place.
        */
       void FilterSettling(int32_t sample[MIC_COUNT]);
 
@@ -96,12 +116,15 @@ namespace  mic_array {
        * The filter states must be initialized prior to calls to `Filter()`.
        *
        * A mic's DC offset would make a step in the output when its audio starts. To avoid
-       * this, each channel outputs zero until it has received `settle_samples` non-zero
-       * samples, and the filter then starts from the last of these samples.
+       * this, each channel outputs zero until its mic has booted and it has then received
+       * `settle_samples` samples. The filter starts from the last of these samples.
        *
-       * @param settle_samples  Number of non-zero samples to mute on each channel.
+       * @param settle_samples  Number of samples to mute on each channel once its mic has booted.
+       * @param booting         Word with bit `k` set while the mic of channel `k` is booting, see
+       *                        `StandardPdmRxService::BootPending()`. It is read on every muted
+       *                        sample. If null, the samples are counted from the first one.
        */
-      void Init(unsigned settle_samples = 0);
+      void Init(unsigned settle_samples = 0, const uint32_t* booting = nullptr);
 
       /**
        * @brief Apply DCOE filter on samples.
@@ -124,11 +147,14 @@ namespace  mic_array {
 
 
 template <unsigned MIC_COUNT>
-void mic_array::DcoeSampleFilter<MIC_COUNT>::Init(unsigned settle_samples)
+void mic_array::DcoeSampleFilter<MIC_COUNT>::Init(
+    unsigned settle_samples,
+    const uint32_t* booting)
 {
   dcoe_state_init(&state[0], MIC_COUNT);
   for(int k = 0; k < MIC_COUNT; k++)
     settle[k] = settle_samples;
+  this->booting = booting;
   settling = (settle_samples != 0);
 }
 
@@ -139,11 +165,12 @@ __attribute__((noinline))
 void mic_array::DcoeSampleFilter<MIC_COUNT>::FilterSettling(
     int32_t sample[MIC_COUNT])
 {
+  const uint32_t pending = booting ? *booting : 0;
   settling = false;
   for(int k = 0; k < MIC_COUNT; k++){
     if(settle[k]){
-      if(sample[k]) settle[k]--;
-      // The state holds R * y[t-1] - x[t-1], with y[t-1] = 0
+      if(!((pending >> k) & 1)) settle[k]--;
+      // The state holds R * y[t-1] - x[t-1]. With y[t-1] = 0, this is -x[t-1].
       state[k].prev_y = -(((int64_t)sample[k]) << 32);
       sample[k] = 0;
       settling = true;

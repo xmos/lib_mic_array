@@ -267,7 +267,7 @@ static void check_restart(chanend_t c_pdm_in, chanend_t c_sync, unsigned num_mic
     const int ready_block = (ignore_blocks > 2 && ignore_blocks < 5) ? 5 : ignore_blocks;
     int onset = 0;
     while(onset < num_blocks && peak[onset] == 0) onset++;
-    // The first samples from the filters can round to 0, which delays the onset
+    // The first samples after muting can be 0, which delays the onset
     const int expected = ready_block + 1 + history_blocks;
     if(onset < expected || onset > expected + 2)
         printf("mics %u freq %u: audio starts at block %d, expected %d\n", num_mics, pdm_freq, onset, expected);
@@ -276,6 +276,28 @@ static void check_restart(chanend_t c_pdm_in, chanend_t c_sync, unsigned num_mic
     uint32_t max_peak = 0;
     for(int b = num_blocks - 2*half_period; b < num_blocks; b++) max_peak = (peak[b] > max_peak) ? peak[b] : max_peak;
     assert(max_peak > loud_min);
+}
+
+/**
+ * @brief Test that a mic that never boots is only waited for until the timeout.
+ *
+ * After the timeout, a signal must be output at once and not after another boot check and mute.
+ */
+static void test_dead_mic(chanend_t c_pdm_in, chanend_t c_sync)
+{
+    printf("%s\n", __func__);
+    const int timeout_blocks = mic_array::StandardPdmRxService<2, 2>::BOOT_TIMEOUT_WORDS / 6;
+    const int history_blocks = (8 + STAGE2_TAP_COUNT + 5) / 6;
+    const int signal_start = timeout_blocks + 2*history_blocks;
+    const int num_blocks = signal_start + history_blocks - 1; // ends before a new boot check and mute would
+    static uint32_t words[2000], peak[2000];
+    assert(num_blocks <= 2000);
+    for(int b = 0; b < num_blocks; b++) words[b] = (b < signal_start) ? 0 : 0xFCFCFCFC;
+    run_restart(c_pdm_in, c_sync, MIC_ARRAY_CONFIG_MIC_COUNT, PDM_FREQ, words, num_blocks, peak);
+
+    for(int b = 0; b < signal_start; b++) assert(peak[b] == 0);
+    assert(peak[num_blocks - 1] > (1 << 24));
+    printf("%s PASS\n", __func__);
 }
 
 /**
@@ -417,7 +439,7 @@ void app_mic_interface(chanend_t c_sync, chanend_t c_frames_out)
  * app_mic_interface() to start/receive frame from/shutdown mic array at appropriate times.
  *
  * The tests test shutting the mic array at various states of the mic and the pdmrx threads. They check that
- * the mic array can shutdown and start without hanging. Apart from test_pdm_freq_change(), they don't test the
+ * the mic array can shutdown and start without hanging. Apart from test_pdm_freq_change() and test_dead_mic(), they don't test the
  * validity of frames received from the mic array in any way - just that after a restart, the app is able to
  * receive frames from the mic array.
  *
@@ -460,6 +482,9 @@ void app_controller(chanend_t c_pdm_in, chanend_t c_sync)
 
     // test restarting at a different PDM frequency
     test_pdm_freq_change(c_pdm_in, c_sync);
+
+    // test a mic that never boots
+    test_dead_mic(c_pdm_in, c_sync);
 
     printf("PASS\n");
     exit(0);

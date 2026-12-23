@@ -83,8 +83,9 @@ void test_DcoeSampleFilter()
   }
 }
 
-// Each channel has a DC offset that starts at a different time. The output must stay at zero for the first
-// SETTLE non-zero samples of each channel, and then follow only the changes in the input.
+// The mic of each channel finishes booting at a different time, and has a DC offset. The output must stay at zero
+// during boot, even if the input doesn't, and for SETTLE samples after it. It must then follow only the changes
+// in the input.
 static
 void test_DcoeSampleFilter_settle()
 {
@@ -92,14 +93,18 @@ void test_DcoeSampleFilter_settle()
   const int32_t offset[CHANS] = {0x10000000, -0x20000000, 0x7FFF0000};
   const int start[CHANS] = {0, 4, 20};
   const int32_t step = 0x1000;
+  uint32_t booting;
 
   mic_array::DcoeSampleFilter<CHANS> filter;
-  filter.Init(SETTLE);
+  filter.Init(SETTLE, &booting);
 
   for(int r = 0; r < 40; r++){
     int32_t sample[CHANS];
-    for(int k = 0; k < CHANS; k++)
-      sample[k] = (r < start[k]) ? 0 : offset[k] + ((r >= start[k] + SETTLE + 2) ? step : 0);
+    booting = 0;
+    for(int k = 0; k < CHANS; k++){
+      if(r < start[k]) booting |= 1 << k;
+      sample[k] = (r < start[k]) ? 0x100 : offset[k] + ((r >= start[k] + SETTLE + 2) ? step : 0);
+    }
 
     filter.Filter(sample);
 
