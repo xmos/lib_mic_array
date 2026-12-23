@@ -18,6 +18,7 @@ This section fully documents all of the settable defines and their default value
 .. doxygendefine:: MIC_ARRAY_CONFIG_USE_PDM_ISR
 .. doxygendefine:: MIC_ARRAY_CONFIG_SAMPLES_PER_FRAME
 .. doxygendefine:: MIC_ARRAY_CONFIG_USE_DC_ELIMINATION
+.. doxygendefine:: MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV
 .. doxygendefine:: MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US
 
 Function definitions (mic_array_task.h)

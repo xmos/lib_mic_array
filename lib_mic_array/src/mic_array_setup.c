@@ -68,8 +68,8 @@ unsigned pdm_freq_changed(const pdm_rx_resources_t* pdm_res)
 {
   const unsigned diff = (pdm_res->pdm_freq > last_pdm_freq) ? (pdm_res->pdm_freq - last_pdm_freq)
                                                             : (last_pdm_freq - pdm_res->pdm_freq);
-  // Mics keep running through changes of up to 1/16, such as 750 kHz to 768 kHz.
-  return MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US && (last_pdm_freq != 0) && (diff > last_pdm_freq / 16);
+  return MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US && (last_pdm_freq != 0)
+      && (diff > last_pdm_freq / MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV);
 }
 
 void mic_array_pdm_clock_start(

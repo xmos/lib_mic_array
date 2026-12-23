@@ -61,17 +61,30 @@
 # define MIC_ARRAY_CONFIG_USE_DC_ELIMINATION    (1)
 #endif
 
-/** @brief Time in microseconds to hold the PDM clock stopped when the mic array is
- * restarted with a PDM frequency that differs by more than 1/16 from the previous one.
+/** @brief Largest PDM frequency change, as a fraction 1/N of the previous frequency, that the
+ * mics keep running through when the mic array is restarted.
+ *
+ * A larger change makes the mics reboot. See @ref MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US.
+ * Default: 16 -> changes of up to 1/16, such as 750 kHz to 768 kHz
+*/
+#ifndef MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV
+# define MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV    (16)
+#endif
+
+/** @brief Time in microseconds to hold the PDM clock stopped when the mic array is restarted
+ * with a PDM frequency change larger than 1/@ref MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV.
  *
  * This makes the mics reboot before any data is captured. The decimator and DC elimination
  * filter history is also cleared. Set to 0 to disable both.
  *
+ * Increase this if the mics take longer to respond to the clock stopping. If it is too short,
+ * there is a click in the output after the restart.
+ *
  * The time assumes a 100 MHz reference clock, and is longer if the reference clock is slower.
- * Default: 200
+ * Default: 100
 */
 #ifndef MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US
-# define MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US    (200)
+# define MIC_ARRAY_CONFIG_PDM_CLK_RESTART_US    (100)
 #endif
 
 #endif // _MIC_ARRAY_CONF_DEFAULT_H_

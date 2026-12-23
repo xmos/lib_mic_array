@@ -230,10 +230,10 @@ void mic_array::Decimator<MIC_COUNT>
 {
   for(int k = 0; k < MIC_COUNT; k++){
     if(this->num_stages >= 2) {
-      memset(this->stage2.filters[k].state, 0, sizeof(int32_t) * this->stage2.filters[k].num_taps);
+      vect_s32_set(this->stage2.filters[k].state, 0, this->stage2.filters[k].num_taps);
     }
     if(this->num_stages == 3) {
-      memset(this->stage3.filters[k].state, 0, sizeof(int32_t) * this->stage3.filters[k].num_taps);
+      vect_s32_set(this->stage3.filters[k].state, 0, this->stage3.filters[k].num_taps);
     }
   }
 }
