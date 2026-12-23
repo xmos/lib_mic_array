@@ -156,6 +156,16 @@ set(APP_COMPILER_FLAGS_1stg_filter                     ${ARCH_COMPILER_FLAGS}
                                                         -DAPP_CONFIG_ONE_STAGE_DECIMATOR=1
                                                         )
 
+# One stage filter (small_768k_to_12k_filter.h) with one PDM word per channel in each block
+set(APP_COMPILER_FLAGS_1stg_filter_1smp                ${ARCH_COMPILER_FLAGS}
+                                                        -DMIC_ARRAY_CONFIG_USE_PDM_ISR=0
+                                                        -DMIC_ARRAY_CONFIG_SAMPLES_PER_FRAME=1
+                                                        -DMIC_ARRAY_CONFIG_MIC_COUNT=2
+                                                        -DMIC_ARRAY_CONFIG_USE_DC_ELIMINATION=0
+                                                        -DAPP_SAMP_FREQ=24000
+                                                        -DAPP_CONFIG_ONE_STAGE_DECIMATOR=1
+                                                        )
+
 XMOS_REGISTER_APP()
 
 foreach(target ${APP_BUILD_TARGETS})

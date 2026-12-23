@@ -85,6 +85,18 @@ and previous output sample values respectively.
     y[t] = R * y[t-1] + x[t] - x[t-1]
 
 
+DCOE filter start-up
+--------------------
+
+The DC offset of a microphone would make a step in the output when its audio starts. To avoid this,
+``Init()`` takes the number of non-zero samples to mute on each channel. The output of a channel is
+zero until it has received this many samples, and the filter then starts from the last of them.
+
+The default model sets this to the length of the decimation filters. When using the advanced usage
+model, call ``SampleFilter.Init(Decimator.HistorySamples())`` after initialising the decimator.
+``Init()`` without an argument mutes no samples.
+
+
 DCOE filter frequency response
 ------------------------------
 

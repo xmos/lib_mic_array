@@ -39,6 +39,11 @@ namespace  mic_array {
       /**
        * @brief Do nothing.
        */
+      void Init(unsigned settle_samples = 0) {};
+
+      /**
+       * @brief Do nothing.
+       */
       void Filter(int32_t sample[MIC_COUNT]) {};
   };
 
@@ -67,15 +72,36 @@ namespace  mic_array {
        * @brief State of DCOE filters.
        */
       dcoe_chan_state_t state[MIC_COUNT];
-    
+
+      /**
+       * @brief Number of non-zero samples still to be muted on each channel.
+       */
+      unsigned settle[MIC_COUNT];
+
+      /**
+       * @brief Set while any channel is still being muted.
+       */
+      bool settling;
+
+      /**
+       * @brief Filter samples while any channel is still being muted.
+       */
+      void FilterSettling(int32_t sample[MIC_COUNT]);
+
     public:
 
       /**
        * @brief Initialize the filter states.
-       * 
+       *
        * The filter states must be initialized prior to calls to `Filter()`.
+       *
+       * A mic's DC offset would make a step in the output when its audio starts. To avoid
+       * this, each channel outputs zero until it has received `settle_samples` non-zero
+       * samples, and the filter then starts from the last of these samples.
+       *
+       * @param settle_samples  Number of non-zero samples to mute on each channel.
        */
-      void Init();
+      void Init(unsigned settle_samples = 0);
 
       /**
        * @brief Apply DCOE filter on samples.
@@ -98,9 +124,33 @@ namespace  mic_array {
 
 
 template <unsigned MIC_COUNT>
-void mic_array::DcoeSampleFilter<MIC_COUNT>::Init()
+void mic_array::DcoeSampleFilter<MIC_COUNT>::Init(unsigned settle_samples)
 {
   dcoe_state_init(&state[0], MIC_COUNT);
+  for(int k = 0; k < MIC_COUNT; k++)
+    settle[k] = settle_samples;
+  settling = (settle_samples != 0);
+}
+
+
+// Kept out of line so that Filter() stays small.
+template <unsigned MIC_COUNT>
+__attribute__((noinline))
+void mic_array::DcoeSampleFilter<MIC_COUNT>::FilterSettling(
+    int32_t sample[MIC_COUNT])
+{
+  settling = false;
+  for(int k = 0; k < MIC_COUNT; k++){
+    if(settle[k]){
+      if(sample[k]) settle[k]--;
+      // The state holds R * y[t-1] - x[t-1], with y[t-1] = 0
+      state[k].prev_y = -(((int64_t)sample[k]) << 32);
+      sample[k] = 0;
+      settling = true;
+    } else {
+      dcoe_filter(&sample[k], &state[k], &sample[k], 1);
+    }
+  }
 }
 
 
@@ -108,5 +158,9 @@ template <unsigned MIC_COUNT>
 void mic_array::DcoeSampleFilter<MIC_COUNT>::Filter(
     int32_t sample[MIC_COUNT])
 {
+  if(settling){
+    this->FilterSettling(sample);
+    return;
+  }
   dcoe_filter(&sample[0], &state[0], &sample[0], MIC_COUNT);
 }

@@ -78,12 +78,39 @@ class Stage1Filter(object):
     S[:,P:] = sig_in
     return S
 
-  def FilterInt16(self, pdm_signal: np.ndarray) -> np.ndarray:
+  def _boot_logic(self, pdm_signal: np.ndarray, block_samps: int) -> np.ndarray:
+    # Model StandardPdmRxService::CheckBootStatus (PdmRx.hpp): per channel, each PdmRx
+    # block is replaced with silence until a block where the two newest 32-sample words
+    # received are not all-0, all-1 or alternating bits. That block is replaced too.
+    is_boot = lambda w: np.all(w == w[0]) or np.all(w[1:] == -w[:-1])
+    sig_in = pdm_signal
+    pdm_signal = pdm_signal.copy()
+    silence = np.tile([-1, 1], block_samps // 2)  # 0x55555555 per word
+
+    for ch in range(pdm_signal.shape[0]):
+      for start in range(0, pdm_signal.shape[1], block_samps):
+        blk = sig_in[ch,start:start+block_samps]
+        end = start + len(blk) // 32 * 32
+        newest = sig_in[ch,max(0, end-64):end].reshape(-1, 32)
+        ready = len(newest) == 2 and not any(is_boot(w) for w in newest)
+        pdm_signal[ch,start:start+block_samps] = silence[:len(blk)]
+        if ready:
+          break
+
+    return pdm_signal
+
+
+  def FilterInt16(self, pdm_signal: np.ndarray, boot_block_samps=None) -> np.ndarray:
+    """boot_block_samps: PdmRx block size in samples per channel, to model boot
+    handling; None to skip it."""
     if pdm_signal.ndim == 1:
       pdm_signal = pdm_signal[np.newaxis,:]
     CHANS, SAMPS_IN = pdm_signal.shape
     Q = self.DecimationFactor
     N_pcm = SAMPS_IN // self.DecimationFactor
+
+    if boot_block_samps:
+      pdm_signal = self._boot_logic(pdm_signal, boot_block_samps)
 
     S = self._pad_input(pdm_signal)
     coefs = self.Coef.astype(np.int32)[:,np.newaxis]
@@ -217,9 +244,14 @@ class TwoStageFilter(object):
   def NumStages(self):
     return 2
 
-  def Filter(self, pdm_signal: np.ndarray, stg1_only=False) -> np.ndarray:
-    s1_output = self.s1.FilterInt16(pdm_signal)
+  def Filter(self, pdm_signal: np.ndarray, stg1_only=False, boot_block_samps=None) -> np.ndarray:
+    s1_output = self.s1.FilterInt16(pdm_signal, boot_block_samps=boot_block_samps)
     if stg1_only:
+      if boot_block_samps:
+        # Model Decimator::ProcessBlockSingleStage (Decimator.hpp): mute the non-zero samples
+        # output before the filter history holds only mic data
+        for ch in s1_output:
+          ch[np.flatnonzero(ch)[:self.s1.TapCount // 32]] = 0
       return s1_output
     else:
       return self.s2.FilterInt32(s1_output)
@@ -239,8 +271,8 @@ class ThreeStageFilter(object):
   def NumStages(self):
     return 3
 
-  def Filter(self, pdm_signal: np.ndarray) -> np.ndarray:
-    s1_output = self.s1.FilterInt16(pdm_signal)
+  def Filter(self, pdm_signal: np.ndarray, boot_block_samps=None) -> np.ndarray:
+    s1_output = self.s1.FilterInt16(pdm_signal, boot_block_samps=boot_block_samps)
     s2_output = self.s2.FilterInt32(s1_output)
     return self.s3.FilterInt32(s2_output)
 

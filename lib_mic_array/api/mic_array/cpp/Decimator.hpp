@@ -69,6 +69,11 @@ class Decimator
        * Per-mic, 32-bit PDM output words from the PDM RX stage.
        */
       unsigned pdm_out_words_per_mic;
+
+      /**
+       * Per-mic number of non-zero samples still to be muted by @ref ProcessBlockSingleStage.
+       */
+      unsigned mute_samples[MIC_COUNT];
     } stage1;
 
   public:
@@ -107,13 +112,22 @@ class Decimator
      * @ref mic_array_decimator_conf_t @p decimator_conf
      *
     * Reads filter parameters for all configured stages from @p decimator_conf and prepares
-    * internal state.
+    * internal state. The first stage history is set to PDM silence, and the history of the
+    * other stages is set to zero.
     * The caller must ensure all pointers inside @p decimator_conf.filter_conf[]
     * are valid and persist for the lifetime of the decimator.
      *
      * @param decimator_conf Decimator pipeline configuration.
      */
     void Init(mic_array_decimator_conf_t &decimator_conf, unsigned pdm_out_words_per_mic);
+
+    /**
+     * @brief Get the length of the filter history of all stages, in output samples.
+     *
+     * This is the number of samples output before the history set by @ref Init is flushed out.
+     * Must be called after @ref Init.
+     */
+    unsigned HistorySamples() const;
 
     /**
      * @brief Process one block of PDM data through the 2-stage decimator.
@@ -150,6 +164,9 @@ class Decimator
      *
      * Consumes `pdm_out_words_per_mic` PDM words per microphone from `pdm_block`, runs the
      * stage-1 FIR, and produces `pdm_out_words_per_mic` PCM output samples per microphone.
+     *
+     * The output of each microphone stays at zero until its filter history holds only mic data.
+     * This hides the step from the PDM silence that is output while a microphone boots.
      *
      * @param sample_out  Output sample array, written in [MIC_COUNT][pdm_out_words_per_mic] order.
      * @param pdm_block   Input PDM data, read in [MIC_COUNT][pdm_out_words_per_mic] order.
@@ -197,11 +214,15 @@ void mic_array::Decimator<MIC_COUNT>
   this->stage1.pdm_out_words_per_mic = pdm_out_words_per_mic;
 
   memset(this->stage1.pdm_history_ptr, 0x55, sizeof(int32_t) * MIC_COUNT * this->stage1.pdm_history_sz);
+  for(int k = 0; k < MIC_COUNT; k++){
+    this->stage1.mute_samples[k] = this->stage1.pdm_history_sz;
+  }
 
   if(decimator_conf.num_filter_stages >= 2) {
     for(int k = 0; k < MIC_COUNT; k++){
       filter_fir_s32_init(&this->stage2.filters[k], decimator_conf.filter_conf[1].state + (k * decimator_conf.filter_conf[1].state_words_per_channel),
                           decimator_conf.filter_conf[1].num_taps, decimator_conf.filter_conf[1].coef, decimator_conf.filter_conf[1].shr);
+      vect_s32_set(this->stage2.filters[k].state, 0, this->stage2.filters[k].num_taps);
     }
     this->stage2.decimation_factor = decimator_conf.filter_conf[1].decimation_factor;
   }
@@ -210,9 +231,26 @@ void mic_array::Decimator<MIC_COUNT>
     for(int k = 0; k < MIC_COUNT; k++){
       filter_fir_s32_init(&this->stage3.filters[k], decimator_conf.filter_conf[2].state + (k * decimator_conf.filter_conf[2].state_words_per_channel),
                           decimator_conf.filter_conf[2].num_taps, decimator_conf.filter_conf[2].coef, decimator_conf.filter_conf[2].shr);
+      vect_s32_set(this->stage3.filters[k].state, 0, this->stage3.filters[k].num_taps);
     }
     this->stage3.decimation_factor = decimator_conf.filter_conf[2].decimation_factor;
   }
+}
+
+
+template <unsigned MIC_COUNT>
+unsigned mic_array::Decimator<MIC_COUNT>
+    ::HistorySamples() const
+{
+  unsigned words = this->stage1.pdm_history_sz; // PDM words held by all stages
+  if(this->num_stages == 1) return words;
+
+  words += this->stage2.filters[0].num_taps;
+  if(this->num_stages == 3) {
+    words += this->stage3.filters[0].num_taps * this->stage2.decimation_factor;
+  }
+  const unsigned words_per_sample = this->stage1.pdm_out_words_per_mic;
+  return (words + words_per_sample - 1) / words_per_sample;
 }
 
 
@@ -289,8 +327,14 @@ void mic_array::Decimator<MIC_COUNT>
     uint32_t* hist = this->stage1.pdm_history_ptr + (mic * this->stage1.pdm_history_sz);
     for(unsigned k = 0; k < this->stage1.pdm_out_words_per_mic; k++) {
       hist[0] = *pdm_block++;
-      *sample_out++ = fir_1x16_bit(hist, this->stage1.filter_coef);
+      int32_t sample = fir_1x16_bit(hist, this->stage1.filter_coef);
       shift_buffer(hist);
+      // PDM silence gives samples of exactly 0, so the count starts with the first mic data
+      if(this->stage1.mute_samples[mic] && sample) {
+        this->stage1.mute_samples[mic]--;
+        sample = 0;
+      }
+      *sample_out++ = sample;
     }
   }
 }

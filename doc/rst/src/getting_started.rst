@@ -239,6 +239,25 @@ again to restart the mic array.
 
 .. note::
 
+  The PDM frequency can also be changed across a restart. Microphones keep sending data for a
+  short time after their clock changes and then reboot, so if the frequency changes by more than
+  1/16 (:c:macro:`MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_DIV`) the first 1 ms of PDM data
+  (:c:macro:`MIC_ARRAY_CONFIG_PDM_FREQ_CHANGE_IGNORE_US`) is ignored. If there is a click after the
+  restart, the microphones may take longer to respond to the clock change, and this time can be
+  increased.
+
+  Do not stop the PDM clock between the shutdown and the restart. Many microphones change mode
+  faster when their clock frequency changes directly than when they wake up from a stopped clock.
+
+.. note::
+
+  The output is zero after every start until each microphone has booted and the decimation filters
+  hold only microphone data. With the default filters at a 16 kHz output sample rate, the filters
+  add about 3 ms to the boot time of the microphones. With a 2- or 3-stage filter this requires DC
+  elimination to be enabled. See :ref:`dcoe`.
+
+.. note::
+
   The same shutdown-restart cycle is used to switch between single-mic and
   multi-mic operation at runtime. See :ref:`mic_switching` for details.
 

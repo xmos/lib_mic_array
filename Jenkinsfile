@@ -157,7 +157,7 @@ pipeline {
     stage('Tests') {
       parallel {
         stage('XS3 Tests') {
-          agent {label 'xcore.ai'}
+          agent {label 'xcore.ai&&vrd'}
           stages {
             stage("Checkout and Build") {
               steps {
@@ -179,6 +179,8 @@ pipeline {
 
                       // This ensures a project for XS2 can be built and runs OK
                       sh "xsim test_xs2_benign/bin/xs2.xe"
+
+                      sh "xrun -l"
 
                       // Run this first to ensure the XTAG is up and running for subsequent tests
                       timeout(time: 2, unit: 'MINUTES') {

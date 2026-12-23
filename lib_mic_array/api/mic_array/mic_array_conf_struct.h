@@ -100,6 +100,9 @@ typedef struct {
      * Typically contains enough PDM words to produce one PCM sample per microphone
      * after decimation.
      *
+     * The buffer is written only by the PDM RX service, which fills it with PDM silence
+     * on initialisation. It must not be modified by the application.
+     *
      * This buffer must be aligned to a 32-bit word boundary.
      */
     uint32_t *pdm_out_block;

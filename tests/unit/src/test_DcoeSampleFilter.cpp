@@ -20,6 +20,7 @@ TEST_GROUP_RUNNER(DcoeSampleFilter) {
   RUN_TEST_CASE(DcoeSampleFilter, states4);
   RUN_TEST_CASE(DcoeSampleFilter, states8);
   RUN_TEST_CASE(DcoeSampleFilter, states32);
+  RUN_TEST_CASE(DcoeSampleFilter, settle);
 }
 
 TEST_GROUP(DcoeSampleFilter);
@@ -82,11 +83,39 @@ void test_DcoeSampleFilter()
   }
 }
 
+// Each channel has a DC offset that starts at a different time. The output must stay at zero for the first
+// SETTLE non-zero samples of each channel, and then follow only the changes in the input.
+static
+void test_DcoeSampleFilter_settle()
+{
+  const int CHANS = 3, SETTLE = 5;
+  const int32_t offset[CHANS] = {0x10000000, -0x20000000, 0x7FFF0000};
+  const int start[CHANS] = {0, 4, 20};
+  const int32_t step = 0x1000;
+
+  mic_array::DcoeSampleFilter<CHANS> filter;
+  filter.Init(SETTLE);
+
+  for(int r = 0; r < 40; r++){
+    int32_t sample[CHANS];
+    for(int k = 0; k < CHANS; k++)
+      sample[k] = (r < start[k]) ? 0 : offset[k] + ((r >= start[k] + SETTLE + 2) ? step : 0);
+
+    filter.Filter(sample);
+
+    for(int k = 0; k < CHANS; k++){
+      if(r < start[k] + SETTLE + 2) TEST_ASSERT_EQUAL_INT32(0, sample[k]);
+      if(r == start[k] + SETTLE + 2) TEST_ASSERT_EQUAL_INT32(step, sample[k]);
+    }
+  }
+}
+
 extern "C" {
 
 TEST(DcoeSampleFilter, states1)  { test_DcoeSampleFilter<1,1000>(); }
 TEST(DcoeSampleFilter, states4)  { test_DcoeSampleFilter<4,1000>(); }
 TEST(DcoeSampleFilter, states8)  { test_DcoeSampleFilter<8,1000>(); }
 TEST(DcoeSampleFilter, states32) { test_DcoeSampleFilter<32,1000>(); }
+TEST(DcoeSampleFilter, settle)   { test_DcoeSampleFilter_settle(); }
 
 }

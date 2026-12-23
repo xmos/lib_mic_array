@@ -93,6 +93,11 @@ void init_mics_custom_filter(pdm_rx_resources_t* pdm_res, mic_array_conf_t* mic_
 MA_C_API
 void init_mics_default_filter(pdm_rx_resources_t* pdm_res, const unsigned* channel_map, unsigned stg2_dec_factor);
 
+// PDM words per channel to ignore after starting at pdm_res->pdm_freq. This is 0 unless the frequency differs
+// enough from the last one started for the mics to reboot.
+MA_C_API
+unsigned pdm_ignore_words(const pdm_rx_resources_t* pdm_res);
+
 MA_C_API
 void set_output_channel(chanend_t c_frames_out);
 

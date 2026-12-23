@@ -1,34 +1,34 @@
 {
   "1mic_custom": {
     "available": 524288,
-    "used": 13308,
+    "used": 13660,
     "status": "OKAY",
     "stack": 588,
-    "code": 8694,
-    "data": 4026
+    "code": 9014,
+    "data": 4058
   },
   "1mic_default": {
     "available": 524288,
-    "used": 17236,
+    "used": 17796,
     "status": "OKAY",
     "stack": 652,
-    "code": 9578,
-    "data": 7006
+    "code": 10122,
+    "data": 7022
   },
   "2mic_custom": {
     "available": 524288,
-    "used": 14892,
+    "used": 15308,
     "status": "OKAY",
     "stack": 604,
-    "code": 9078,
-    "data": 5210
+    "code": 9462,
+    "data": 5242
   },
   "2mic_default": {
     "available": 524288,
-    "used": 20508,
+    "used": 21420,
     "status": "OKAY",
     "stack": 668,
-    "code": 11450,
-    "data": 8390
+    "code": 12330,
+    "data": 8422
   }
 }
